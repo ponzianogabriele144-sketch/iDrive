@@ -266,6 +266,349 @@ function syncCarHistoryMonths(car, refDate) {
   return car.historyMonths;
 }
 
+// ==================== SELETTORE PERIODO HOME: MESE / SETTIMANA ====================
+function getMondayOfWeek(d) {
+  const src = d ? new Date(d.getTime()) : new Date();
+  const local = new Date(src.getFullYear(), src.getMonth(), src.getDate());
+  const diffToMonday = (local.getDay() + 6) % 7; // Lunedì = 0 ... Domenica = 6
+  local.setDate(local.getDate() - diffToMonday);
+  return local;
+}
+
+function parseLocalIsoDate(isoStr) {
+  if (!isoStr || typeof isoStr !== 'string') return new Date();
+  const parts = isoStr.split('-');
+  if (parts.length !== 3) return new Date();
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10) - 1;
+  const d = parseInt(parts[2], 10);
+  return new Date(y, m, d);
+}
+
+function addDaysLocal(dateObj, days) {
+  return new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate() + days);
+}
+
+function formatWeekRangeLabel(startDate, endDate, compact = false) {
+  const sDay = startDate.getDate();
+  const eDay = endDate.getDate();
+  const sMon = IT_MONTH_SHORT[startDate.getMonth()];
+  const eMon = IT_MONTH_SHORT[endDate.getMonth()];
+  const sYear = startDate.getFullYear();
+  const eYear = endDate.getFullYear();
+
+  if (sYear !== eYear) {
+    return compact
+      ? `${sDay} ${sMon} - ${eDay} ${eMon}`
+      : `${sDay} ${sMon} ${sYear} - ${eDay} ${eMon} ${eYear}`;
+  }
+  if (startDate.getMonth() !== endDate.getMonth()) {
+    return compact
+      ? `${sDay} ${sMon} - ${eDay} ${eMon}`
+      : `${sDay} ${sMon} - ${eDay} ${eMon} ${eYear}`;
+  }
+  return compact
+    ? `${sDay}-${eDay} ${eMon}`
+    : `${sDay} - ${eDay} ${eMon} ${eYear}`;
+}
+
+const _dashboardInitNow = new Date();
+let dashboardPeriod = {
+  mode: 'month', // 'month' | 'week'
+  year: _dashboardInitNow.getFullYear(),
+  month: _dashboardInitNow.getMonth(),
+  weekStartIso: getSystemDateKey(getMondayOfWeek(_dashboardInitNow)),
+  pickerTab: 'month',
+  pickerYear: _dashboardInitNow.getFullYear(),
+  pickerWeekMonth: _dashboardInitNow.getMonth()
+};
+
+function getDashboardPeriodBounds() {
+  if (dashboardPeriod.mode === 'week') {
+    const startDate = parseLocalIsoDate(dashboardPeriod.weekStartIso);
+    const endDate = addDaysLocal(startDate, 6);
+    return {
+      mode: 'week',
+      startDate,
+      endDate,
+      startIso: getSystemDateKey(startDate),
+      endIso: getSystemDateKey(endDate),
+      label: formatWeekRangeLabel(startDate, endDate, false),
+      shortLabel: formatWeekRangeLabel(startDate, endDate, true)
+    };
+  }
+  const startDate = new Date(dashboardPeriod.year, dashboardPeriod.month, 1);
+  const endDate = new Date(dashboardPeriod.year, dashboardPeriod.month + 1, 0);
+  return {
+    mode: 'month',
+    startDate,
+    endDate,
+    startIso: getSystemDateKey(startDate),
+    endIso: getSystemDateKey(endDate),
+    label: `${IT_MONTH_NAMES[dashboardPeriod.month]} ${dashboardPeriod.year}`,
+    shortLabel: `${IT_MONTH_SHORT[dashboardPeriod.month]} ${dashboardPeriod.year}`
+  };
+}
+
+function isTransactionInIsoRange(item, startIso, endIso) {
+  if (!item) return false;
+  normalizeTransactionDate(item);
+  const iso = item.isoDate || (item.timestamp ? getSystemDateKey(new Date(item.timestamp)) : '');
+  if (!iso) return false;
+  return iso >= startIso && iso <= endIso;
+}
+
+function isTransactionInDashboardPeriod(item) {
+  const b = getDashboardPeriodBounds();
+  return isTransactionInIsoRange(item, b.startIso, b.endIso);
+}
+
+function getWeeksForMonth(year, month) {
+  const firstDay = new Date(year, month, 1);
+  const lastDay = new Date(year, month + 1, 0);
+  let cursor = getMondayOfWeek(firstDay);
+  const weeks = [];
+  let idx = 1;
+  while (cursor <= lastDay && idx <= 6) {
+    const end = addDaysLocal(cursor, 6);
+    weeks.push({
+      index: idx,
+      startDate: new Date(cursor.getTime()),
+      endDate: end,
+      startIso: getSystemDateKey(cursor),
+      endIso: getSystemDateKey(end),
+      label: formatWeekRangeLabel(cursor, end, false)
+    });
+    cursor = addDaysLocal(cursor, 7);
+    idx++;
+  }
+  return weeks;
+}
+
+function updateDashboardPeriodBarUI() {
+  const b = getDashboardPeriodBounds();
+  const labelEl = document.getElementById('dashboardPeriodLabel');
+  const badgeEl = document.getElementById('dashboardPeriodModeBadge');
+  const iconEl = document.getElementById('dashboardPeriodIcon');
+
+  if (labelEl) labelEl.innerText = b.label;
+  if (badgeEl) {
+    if (b.mode === 'week') {
+      badgeEl.innerText = 'Settimana';
+      badgeEl.className = 'text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.2 rounded-md bg-cyan-500/15 text-cyan-400 border border-cyan-500/30';
+    } else {
+      badgeEl.innerText = 'Mese';
+      badgeEl.className = 'text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.2 rounded-md bg-amber-500/15 text-amber-400 border border-amber-500/30';
+    }
+  }
+  if (iconEl) iconEl.innerText = b.mode === 'week' ? '📆' : '🗓️';
+}
+
+function navigateDashboardPeriod(delta) {
+  if (dashboardPeriod.mode === 'week') {
+    const start = parseLocalIsoDate(dashboardPeriod.weekStartIso);
+    const nextStart = addDaysLocal(start, delta * 7);
+    dashboardPeriod.weekStartIso = getSystemDateKey(nextStart);
+    dashboardPeriod.year = nextStart.getFullYear();
+    dashboardPeriod.month = nextStart.getMonth();
+  } else {
+    const d = new Date(dashboardPeriod.year, dashboardPeriod.month + delta, 1);
+    dashboardPeriod.year = d.getFullYear();
+    dashboardPeriod.month = d.getMonth();
+  }
+  renderAll();
+}
+
+function openDashboardPeriodModal() {
+  const modal = document.getElementById('modalDashboardPeriod');
+  const mainEl = document.getElementById('appMain');
+  if (!modal) return;
+
+  dashboardPeriod.pickerTab = dashboardPeriod.mode;
+  dashboardPeriod.pickerYear = dashboardPeriod.year;
+  dashboardPeriod.pickerWeekMonth = dashboardPeriod.month;
+
+  renderDashboardPeriodModal();
+  modal.classList.remove('hidden');
+  if (mainEl) mainEl.classList.add('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = 'hidden';
+  }
+}
+
+function closeDashboardPeriodModal() {
+  const modal = document.getElementById('modalDashboardPeriod');
+  const mainEl = document.getElementById('appMain');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  if (mainEl) mainEl.classList.remove('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = '';
+  }
+}
+
+function setDashboardPickerTab(tab) {
+  dashboardPeriod.pickerTab = (tab === 'week') ? 'week' : 'month';
+  renderDashboardPeriodModal();
+}
+
+function changeDashboardPickerYear(delta) {
+  dashboardPeriod.pickerYear += delta;
+  renderDashboardPeriodModal();
+}
+
+function selectDashboardMonth(monthIdx) {
+  dashboardPeriod.mode = 'month';
+  dashboardPeriod.year = dashboardPeriod.pickerYear;
+  dashboardPeriod.month = monthIdx;
+  closeDashboardPeriodModal();
+  renderAll();
+}
+
+function selectDashboardPickerWeekMonth(monthIdx) {
+  dashboardPeriod.pickerWeekMonth = monthIdx;
+  renderDashboardPeriodModal();
+}
+
+function selectDashboardWeek(weekStartIso) {
+  const d = parseLocalIsoDate(weekStartIso);
+  dashboardPeriod.mode = 'week';
+  dashboardPeriod.weekStartIso = weekStartIso;
+  dashboardPeriod.year = d.getFullYear();
+  dashboardPeriod.month = d.getMonth();
+  closeDashboardPeriodModal();
+  renderAll();
+}
+
+function resetDashboardPeriodToToday() {
+  const now = new Date();
+  dashboardPeriod.year = now.getFullYear();
+  dashboardPeriod.month = now.getMonth();
+  dashboardPeriod.weekStartIso = getSystemDateKey(getMondayOfWeek(now));
+  dashboardPeriod.pickerYear = now.getFullYear();
+  dashboardPeriod.pickerWeekMonth = now.getMonth();
+  closeDashboardPeriodModal();
+  renderAll();
+}
+
+function renderDashboardPeriodModal() {
+  const car = appCars[activeCarIndex] || { refuels: [], trips: [] };
+  const yearLabel = document.getElementById('dashboardPickerYearLabel');
+  if (yearLabel) yearLabel.innerText = String(dashboardPeriod.pickerYear);
+
+  const btnM = document.getElementById('btnPickerModeMonth');
+  const btnW = document.getElementById('btnPickerModeWeek');
+  const secM = document.getElementById('dashboardPickerMonthSection');
+  const secW = document.getElementById('dashboardPickerWeekSection');
+
+  const isWeekTab = (dashboardPeriod.pickerTab === 'week');
+  if (btnM && btnW) {
+    if (isWeekTab) {
+      btnW.className = 'py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 bg-cyan-500 text-black shadow transition active:scale-95';
+      btnM.className = 'py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 text-zinc-400 hover:text-white transition active:scale-95';
+    } else {
+      btnM.className = 'py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 bg-amber-500 text-black shadow transition active:scale-95';
+      btnW.className = 'py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 text-zinc-400 hover:text-white transition active:scale-95';
+    }
+  }
+  if (secM) secM.classList.toggle('hidden', isWeekTab);
+  if (secW) secW.classList.toggle('hidden', !isWeekTab);
+
+  // Griglia 12 Mesi
+  const monthsGrid = document.getElementById('dashboardPickerMonthsGrid');
+  if (monthsGrid && !isWeekTab) {
+    const now = new Date();
+    let html = '';
+    for (let m = 0; m < 12; m++) {
+      const mRefuels = (car.refuels || []).filter(r => isTransactionInYearMonth(r, dashboardPeriod.pickerYear, m));
+      const mTrips = (car.trips || []).filter(t => isTransactionInYearMonth(t, dashboardPeriod.pickerYear, m));
+      const mEuro = mRefuels.reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0);
+      const mHours = mTrips.reduce((a, t) => a + (parseFloat(t.durationMinutes) || 0), 0) / 60;
+      const hasData = (mRefuels.length > 0 || mTrips.length > 0);
+      const isSelected = (dashboardPeriod.mode === 'month' && dashboardPeriod.year === dashboardPeriod.pickerYear && dashboardPeriod.month === m);
+      const isCurrent = (now.getFullYear() === dashboardPeriod.pickerYear && now.getMonth() === m);
+
+      let cls = 'p-2.5 rounded-2xl border text-center transition active:scale-95 flex flex-col items-center justify-center gap-0.5 min-h-[60px] ';
+      if (isSelected) {
+        cls += 'bg-amber-500 text-black border-amber-400 font-black shadow-md';
+      } else if (isCurrent) {
+        cls += 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold hover:bg-amber-500/25';
+      } else {
+        cls += 'bg-[#0e0e11] text-white border-zinc-800 hover:border-zinc-600 font-semibold';
+      }
+
+      const subText = hasData
+        ? `€${Math.round(mEuro)} • ${mHours.toFixed(1).replace('.', ',')}h`
+        : '—';
+
+      html += `
+        <button type="button" onclick="selectDashboardMonth(${m})" class="${cls}">
+          <span class="text-xs">${IT_MONTH_NAMES[m]}</span>
+          <span class="text-[9.5px] font-mono ${isSelected ? 'text-black/80 font-bold' : (hasData ? 'text-amber-400' : 'text-zinc-500')}">${subText}</span>
+        </button>
+      `;
+    }
+    monthsGrid.innerHTML = html;
+  }
+
+  // Sezione Settimane
+  if (isWeekTab) {
+    const strip = document.getElementById('dashboardPickerWeekMonthsStrip');
+    if (strip) {
+      let stripHtml = '';
+      for (let m = 0; m < 12; m++) {
+        const isSel = (m === dashboardPeriod.pickerWeekMonth);
+        const cls = isSel
+          ? 'px-3 py-1.5 rounded-xl bg-cyan-500 text-black font-black text-[11px] whitespace-nowrap active:scale-95 transition'
+          : 'px-3 py-1.5 rounded-xl bg-[#0e0e11] border border-zinc-800 text-zinc-300 hover:text-white font-semibold text-[11px] whitespace-nowrap active:scale-95 transition';
+        stripHtml += `<button type="button" onclick="selectDashboardPickerWeekMonth(${m})" class="${cls}">${IT_MONTH_SHORT[m]}</button>`;
+      }
+      strip.innerHTML = stripHtml;
+    }
+
+    const weeksList = document.getElementById('dashboardPickerWeeksList');
+    if (weeksList) {
+      const weeks = getWeeksForMonth(dashboardPeriod.pickerYear, dashboardPeriod.pickerWeekMonth);
+      const todayWeekIso = getSystemDateKey(getMondayOfWeek(new Date()));
+
+      weeksList.innerHTML = weeks.map(w => {
+        const wRefuels = (car.refuels || []).filter(r => isTransactionInIsoRange(r, w.startIso, w.endIso));
+        const wTrips = (car.trips || []).filter(t => isTransactionInIsoRange(t, w.startIso, w.endIso));
+        const wEuro = wRefuels.reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0);
+        const wLiters = wRefuels.reduce((a, r) => a + (parseFloat(r.liters) || 0), 0);
+        const wHours = wTrips.reduce((a, t) => a + (parseFloat(t.durationMinutes) || 0), 0) / 60;
+
+        const isSel = (dashboardPeriod.mode === 'week' && dashboardPeriod.weekStartIso === w.startIso);
+        const isTodayW = (w.startIso === todayWeekIso);
+
+        let cls = 'w-full min-h-[52px] px-3 py-2.5 rounded-2xl border flex items-center justify-between gap-2 transition active:scale-[0.98] text-left ';
+        if (isSel) {
+          cls += 'bg-cyan-500 text-black border-cyan-400 font-black shadow-md';
+        } else if (isTodayW) {
+          cls += 'bg-cyan-500/15 text-cyan-200 border-cyan-500/40 font-bold hover:bg-cyan-500/25';
+        } else {
+          cls += 'bg-[#0e0e11] text-white border-zinc-800 hover:border-zinc-600';
+        }
+
+        return `
+          <button type="button" onclick="selectDashboardWeek('${w.startIso}')" class="${cls}">
+            <div>
+              <div class="text-xs font-bold flex items-center gap-1.5">
+                <span>Sett. ${w.index} • ${w.label}</span>
+                ${isTodayW ? `<span class="text-[8.5px] px-1.5 py-0.2 rounded-full ${isSel ? 'bg-black/20 text-black' : 'bg-cyan-500/25 text-cyan-300'} font-extrabold">Questa</span>` : ''}
+              </div>
+              <div class="text-[10px] font-mono ${isSel ? 'text-black/80' : 'text-zinc-400'} mt-0.5">
+                ⛽ € ${wEuro.toFixed(2).replace('.', ',')} • 💧 ${wLiters.toFixed(1).replace('.', ',')} L • ⏱️ ${wHours.toFixed(1).replace('.', ',')} h
+              </div>
+            </div>
+            <span class="text-xs font-bold ${isSel ? 'text-black' : 'text-cyan-400'}">➔</span>
+          </button>
+        `;
+      }).join('');
+    }
+  }
+}
+
 function loadCars() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -526,6 +869,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeQuickSettingsMenu();
+      closeDashboardPeriodModal();
     }
   });
 }
@@ -2044,22 +2388,63 @@ function renderAll() {
   // Banner assicurazione automatico a 14 giorni
   updateInsuranceAlertBanner();
 
-  // Calcoli spese del MESE CORRENTE: SOLO somma effettiva dei rifornimenti effettuati nel mese (riparte da € 0,00 ogni 1° del mese)
+  // Aggiorna la barra centrale Mese / Settimana in Home
+  updateDashboardPeriodBarUI();
+  const periodBounds = getDashboardPeriodBounds();
+
+  // Calcoli per il PERIODO SELEZIONATO IN HOME (Mese o Settimana scelta dall'utente)
+  const periodRefuels = (car.refuels || []).filter(r => isTransactionInDashboardPeriod(r));
+  const periodFuelCost = periodRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
+  const periodRefuelCount = periodRefuels.length;
+  const periodRefuelLiters = periodRefuels.reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
+
+  const periodTrips = (car.trips || []).filter(t => isTransactionInDashboardPeriod(t));
+  const periodKm = periodTrips.reduce((acc, t) => acc + (parseFloat(t.km) || 0), 0);
+  const periodDriveMinutes = periodTrips.reduce((acc, t) => acc + (parseFloat(t.durationMinutes) || 0), 0);
+  const periodDriveHours = periodDriveMinutes / 60;
+
+  const userCons = parseFloat(car.consumption) || (car.fuelType === 'Ibrida' ? 4.46 : (car.fuelType === 'Benzina' ? 6.58 : 5.62));
+  const periodTripEstLiters = periodTrips.reduce((acc, t) => {
+    const lVal = parseFloat(t.liters);
+    if (!isNaN(lVal) && lVal > 0) return acc + lVal;
+    return acc + ((parseFloat(t.km) || 0) * (userCons / 100));
+  }, 0);
+
+  // Calcoli MESE CORRENTE per Report / PDF (rimangono sempre sul mese corrente)
   const currentMonthRefuels = (car.refuels || []).filter(r => isTransactionInCurrentMonth(r, now));
   const currentMonthFuel = currentMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
   const currentMonthRefuelCountCar = currentMonthRefuels.length;
-  const totalKm = (car.trips || []).reduce((acc, t) => acc + (parseFloat(t.km) || 0), 0);
   const currentMonthLitersCar = currentMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
   const currentMonthLitersGarage = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((a, r) => a + (parseFloat(r.liters) || 0), 0), 0);
   const currentMonthFuelGarage = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0), 0);
   const currentMonthRefuelCountGarage = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).length, 0);
 
+  // KPI 1: Euro Spesi (Somma rifornimenti nel periodo scelto)
   const kpiFuel = document.getElementById('kpiFuelTotal');
-  if (kpiFuel) kpiFuel.innerText = '€ ' + currentMonthFuel.toFixed(2).replace('.', ',');
+  if (kpiFuel) kpiFuel.innerText = '€ ' + periodFuelCost.toFixed(2).replace('.', ',');
   const kpiFuelSub = document.getElementById('kpiFuelMonthLabel');
   if (kpiFuelSub) {
-    const pieniWord = currentMonthRefuelCountCar === 1 ? 'rifornimento' : 'rifornimenti';
-    kpiFuelSub.innerText = `${IT_MONTH_NAMES[now.getMonth()]} • ${currentMonthRefuelCountCar} ${pieniWord}`;
+    const pieniWord = periodRefuelCount === 1 ? 'rifornimento' : 'rifornimenti';
+    kpiFuelSub.innerText = `${periodBounds.shortLabel} • ${periodRefuelCount} ${pieniWord}`;
+  }
+
+  // KPI 2: Litri Consumati nel periodo scelto (+ km percorsi)
+  const kpiLitPeriod = document.getElementById('kpiLitersPeriod');
+  if (kpiLitPeriod) {
+    if (periodRefuelLiters > 0) {
+      kpiLitPeriod.innerText = periodRefuelLiters.toFixed(1).replace('.', ',') + ' L';
+    } else if (periodTripEstLiters > 0) {
+      kpiLitPeriod.innerText = '~' + periodTripEstLiters.toFixed(1).replace('.', ',') + ' L';
+    } else {
+      kpiLitPeriod.innerText = '0,0 L';
+    }
+  }
+  const kpiKm = document.getElementById('kpiKmTotal');
+  if (kpiKm) {
+    const kmRounded = Math.round(periodKm).toLocaleString('it-IT');
+    kpiKm.innerText = (periodRefuelLiters === 0 && periodTripEstLiters > 0)
+      ? `Stima • ${kmRounded} km (${periodBounds.shortLabel})`
+      : `${kmRounded} km • ${periodBounds.shortLabel}`;
   }
 
   // Aggiornamento Card "Spesa Mensile Rifornimenti" nella scheda Report/PDF
@@ -2074,10 +2459,7 @@ function renderAll() {
   const statRefCntGar = document.getElementById('statRefuelMonthCountGarage');
   if (statRefCntGar) statRefCntGar.innerText = `${currentMonthRefuelCountGarage} ${currentMonthRefuelCountGarage === 1 ? 'pieno' : 'pieni'}`;
 
-  const kpiKm = document.getElementById('kpiKmTotal');
-  if (kpiKm) kpiKm.innerText = totalKm.toLocaleString('it-IT') + ' km';
-
-  const userCons = parseFloat(car.consumption) || (car.fuelType === 'Ibrida' ? 4.46 : (car.fuelType === 'Benzina' ? 6.58 : 5.62));
+  // KPI 3: Consumo Reale
   const eff = userCons.toFixed(2) + ' L/100km';
   const secEff = (100 / userCons).toFixed(1) + ' km/l';
 
@@ -2086,24 +2468,21 @@ function renderAll() {
   const kpiL = document.getElementById('kpiLiters100');
   if (kpiL) kpiL.innerText = secEff;
 
-  // Calcolo Durata in Ore di Guida del MESE CORRENTE (riparte da 0,0 h ogni 1° del mese)
-  const currentMonthTrips = (car.trips || []).filter(t => isTransactionInCurrentMonth(t, now));
-  const currentMonthDriveMinutes = currentMonthTrips.reduce((acc, t) => acc + (parseFloat(t.durationMinutes) || 0), 0);
-  const currentMonthDriveHours = currentMonthDriveMinutes / 60;
+  // KPI 4: Ore di Guida nel periodo scelto (Mese o Settimana)
   const kpiDriveH = document.getElementById('kpiDriveHours');
   const kpiDriveHSub = document.getElementById('kpiDriveHoursSub');
   if (kpiDriveH) {
-    kpiDriveH.innerText = currentMonthDriveHours.toFixed(1).replace('.', ',') + ' h';
+    kpiDriveH.innerText = periodDriveHours.toFixed(1).replace('.', ',') + ' h';
   }
   if (kpiDriveHSub) {
-    if (currentMonthDriveMinutes > 0) {
-      const hInt = Math.floor(currentMonthDriveMinutes / 60);
-      const mRem = Math.round(currentMonthDriveMinutes % 60);
+    if (periodDriveMinutes > 0) {
+      const hInt = Math.floor(periodDriveMinutes / 60);
+      const mRem = Math.round(periodDriveMinutes % 60);
       kpiDriveHSub.innerText = hInt > 0 
-        ? `${hInt}h ${mRem}m (${IT_MONTH_SHORT[now.getMonth()]})` 
-        : `${Math.round(currentMonthDriveMinutes)} min (${IT_MONTH_SHORT[now.getMonth()]})`;
+        ? `${hInt}h ${mRem}m (${periodBounds.shortLabel})` 
+        : `${Math.round(periodDriveMinutes)} min (${periodBounds.shortLabel})`;
     } else {
-      kpiDriveHSub.innerText = `Mese di ${IT_MONTH_NAMES[now.getMonth()]}`;
+      kpiDriveHSub.innerText = `${periodBounds.label}`;
     }
   }
 
@@ -2167,15 +2546,20 @@ function renderFeed(car) {
   container.innerHTML = '';
   currentlyOpenSwipeCard = null;
 
+  const periodBounds = getDashboardPeriodBounds();
   const items = [
-    ...car.refuels.map((r, idx) => {
-      normalizeTransactionDate(r);
-      return { ...r, streamType: 'refuel', id: r.id || ('ref_' + idx) };
-    }),
-    ...car.trips.map((t, idx) => {
-      normalizeTransactionDate(t);
-      return { ...t, streamType: 'trip', id: t.id || ('trip_' + idx) };
-    })
+    ...car.refuels
+      .filter(r => isTransactionInDashboardPeriod(r))
+      .map((r, idx) => {
+        normalizeTransactionDate(r);
+        return { ...r, streamType: 'refuel', id: r.id || ('ref_' + idx) };
+      }),
+    ...car.trips
+      .filter(t => isTransactionInDashboardPeriod(t))
+      .map((t, idx) => {
+        normalizeTransactionDate(t);
+        return { ...t, streamType: 'trip', id: t.id || ('trip_' + idx) };
+      })
   ];
 
   // Ordinamento cronologico decrescente garantito
@@ -2185,8 +2569,8 @@ function renderFeed(car) {
     container.innerHTML = `
       <div class="p-6 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] text-center text-[var(--text-muted)] text-xs space-y-1">
         <div class="text-base">📋</div>
-        <div class="font-bold text-[var(--text-main)]">Nessuna attività registrata</div>
-        <div>Registra un pieno o un viaggio per vederli qui!</div>
+        <div class="font-bold text-[var(--text-main)]">Nessuna attività in ${periodBounds.label}</div>
+        <div>Usa le frecce ◀ ▶ per cambiare ${periodBounds.mode === 'week' ? 'settimana' : 'mese'} oppure registra un pieno o un viaggio.</div>
       </div>`;
     return;
   }
