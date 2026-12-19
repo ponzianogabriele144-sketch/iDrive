@@ -1050,6 +1050,8 @@ if (typeof document !== 'undefined') {
       closeQuickSettingsMenu();
       closeDashboardPeriodModal();
       closeModalTankSetup();
+      closeAllTripsFolderModal();
+      closeModalSavedTrip();
     }
   });
 }
@@ -2694,6 +2696,7 @@ function renderAll() {
   renderFeed(car);
   renderRefuels(car);
   renderTrips(car);
+  renderSavedTrips(car);
   renderParking(car);
   renderInsurance();
   drawExpenseChart();
@@ -3064,9 +3067,27 @@ function renderTrips(car) {
   const summaryKm = document.getElementById('tripSummaryKm');
   const summaryCost = document.getElementById('tripSummaryCost');
   const summaryCount = document.getElementById('tripSummaryCount');
-  if (summaryKm) summaryKm.innerText = totalKm.toLocaleString('it-IT') + ' km';
+  const tripsCount = (car.trips || []).length;
+  if (summaryKm) summaryKm.innerText = Math.round(totalKm).toLocaleString('it-IT') + ' km';
   if (summaryCost) summaryCost.innerText = '€ ' + totalCost.toFixed(2).replace('.', ',');
-  if (summaryCount) summaryCount.innerText = (car.trips || []).length.toString();
+  if (summaryCount) summaryCount.innerText = tripsCount.toString();
+
+  // Aggiorna intestazione e badge della cartella "I Miei Viaggi"
+  const folderBadge = document.getElementById('tripsFolderCountBadge');
+  if (folderBadge) folderBadge.innerText = tripsCount.toString();
+  const folderSub = document.getElementById('tripsFolderSubLabel');
+  if (folderSub) {
+    const tWord = tripsCount === 1 ? 'viaggio registrato' : 'viaggi registrati';
+    folderSub.innerText = tripsCount > 0
+      ? `${tripsCount} ${tWord} • ${Math.round(totalKm).toLocaleString('it-IT')} km totali`
+      : 'Nessun viaggio ancora registrato • Tocca per aprire';
+  }
+  const folderModalTitle = document.getElementById('tripsFolderModalTitle');
+  if (folderModalTitle) folderModalTitle.innerText = `I Miei Viaggi • ${car.name}`;
+  const folderModalSub = document.getElementById('tripsFolderModalSub');
+  if (folderModalSub) {
+    folderModalSub.innerText = `${tripsCount} ${tripsCount === 1 ? 'tratta' : 'tratte'} • ${Math.round(totalKm).toLocaleString('it-IT')} km • € ${totalCost.toFixed(2).replace('.', ',')}`;
+  }
 
   if (!car.trips || car.trips.length === 0) {
     container.innerHTML = `
@@ -3227,17 +3248,326 @@ function repeatTrip(tripIdx) {
   const car = appCars[activeCarIndex];
   const t = car.trips[tripIdx];
   if (!t) return;
-  openModal('modalTrip');
-  document.getElementById('tripInputTitle').value = t.title;
-  document.getElementById('tripInputKm').value = t.km;
-  // Assicura che la tratta ripetuta catturi data e ora attuali
+
+  // Ripete la tratta con le STESSE IDENTICHE caratteristiche (km, durata, consumo L/100km, litri e costo €)
+  const kmVal = parseFloat(t.km) || 0;
+  const durVal = parseInt(t.durationMinutes, 10) || 30;
+  const defaultCons = car.fuelType === 'Ibrida' ? 4.46 : (car.fuelType === 'Benzina' ? 6.58 : 5.62);
+  const consVal = (t.consumption !== undefined && parseFloat(t.consumption) > 0)
+    ? parseFloat(t.consumption)
+    : (parseFloat(car.consumption) || defaultCons);
+  const litersVal = (t.liters !== undefined && parseFloat(t.liters) > 0)
+    ? parseFloat(t.liters)
+    : parseFloat((kmVal * (consVal / 100)).toFixed(2));
+  const costVal = (t.cost !== undefined && !isNaN(parseFloat(t.cost)))
+    ? parseFloat(parseFloat(t.cost).toFixed(2))
+    : parseFloat((litersVal * getCarBaseFuelPrice(car)).toFixed(2));
+  const avgSpd = t.avgSpeed || (durVal > 0 ? Math.round(kmVal / (durVal / 60)) : 50);
+
   const now = new Date();
-  const dateIn = document.getElementById('tripInputDate');
-  const timeIn = document.getElementById('tripInputTime');
-  if (dateIn) dateIn.value = getSystemDateKey(now);
-  if (timeIn) timeIn.value = getSystemTimeKey(now);
-  updateTripDatePreview();
-  updateTripModalEstimates();
+  const isoDate = getSystemDateKey(now);
+  const timeStr = getSystemTimeKey(now);
+  const timestamp = now.getTime();
+  const dateLabel = formatTransactionDisplayDate({ timestamp, isoDate, time: timeStr });
+
+  car.currentOdo = (car.currentOdo || 0) + Math.round(kmVal);
+  applyTripFuelDeduction(car, litersVal);
+  car.trips.unshift({
+    id: 'trip_rep_' + Date.now(),
+    title: t.title,
+    date: dateLabel,
+    isoDate,
+    time: timeStr,
+    timestamp,
+    km: kmVal,
+    durationMinutes: durVal,
+    consumption: consVal,
+    liters: litersVal,
+    avgSpeed: avgSpd,
+    driveProfile: t.driveProfile || 'Tratta Ripetuta',
+    cost: costVal
+  });
+  car.trips.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+  saveCars();
+  renderAll();
+
+  const banner = document.getElementById('iosNotificationBanner');
+  const msg = document.getElementById('notifBannerMessage');
+  if (banner && msg) {
+    msg.innerHTML = `🔄 <b>Tratta Ripetuta:</b> ${t.title} (${kmVal} km • ${durVal} min • ${consVal.toFixed(2).replace('.', ',')} L/100km • € ${costVal.toFixed(2).replace('.', ',')}).`;
+    banner.classList.remove('hidden');
+    setTimeout(() => banner.classList.add('hidden'), 4500);
+  }
+}
+
+// ==================== CARTELLA "I MIEI VIAGGI" & VIAGGI SALVABILI ====================
+function openAllTripsFolderModal() {
+  const car = appCars[activeCarIndex];
+  const modal = document.getElementById('modalAllTripsFolder');
+  const mainEl = document.getElementById('appMain');
+  if (!modal || !car) return;
+
+  renderTrips(car);
+  modal.classList.remove('hidden');
+  if (mainEl) mainEl.classList.add('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = 'hidden';
+  }
+}
+
+function closeAllTripsFolderModal() {
+  const modal = document.getElementById('modalAllTripsFolder');
+  const mainEl = document.getElementById('appMain');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  if (mainEl) mainEl.classList.remove('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = '';
+  }
+}
+
+function renderSavedTrips(car) {
+  const container = document.getElementById('savedTripsListContainer');
+  if (!container || !car) return;
+  if (!Array.isArray(car.savedTrips)) car.savedTrips = [];
+
+  if (car.savedTrips.length === 0) {
+    container.innerHTML = `
+      <div class="p-4 rounded-xl bg-[var(--bg-sub)] border border-dashed border-[var(--border-color)] text-center text-[var(--text-muted)] text-[11px] space-y-1">
+        <div class="text-base">⭐</div>
+        <div class="font-bold text-[var(--text-main)]">Nessun viaggio salvato</div>
+        <div>Premi <b>+ Salva Tratta</b> per memorizzare i percorsi che fai più spesso e ripeterli con un solo tocco.</div>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = car.savedTrips.map((st, idx) => {
+    const kmNum = parseFloat(st.km) || 0;
+    const durNum = parseInt(st.durationMinutes, 10) || 30;
+    const consNum = parseFloat(st.consumption) || 5.62;
+    const costNum = parseFloat(st.cost) || 0;
+
+    return `
+      <div class="p-3 rounded-2xl bg-[var(--bg-sub)] border border-[var(--border-color)] space-y-2.5 shadow-sm">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-black text-[var(--text-main)] truncate flex items-center gap-1.5">
+              <span>⭐</span> <span>${st.title}</span>
+            </div>
+            <div class="text-[10px] text-[var(--text-muted)] font-mono mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span>🛣️ ${kmNum} km</span>
+              <span>•</span>
+              <span>⏱️ ${durNum} min</span>
+              <span>•</span>
+              <span class="text-cyan-400 font-bold">${consNum.toFixed(2).replace('.', ',')} L/100</span>
+              <span>•</span>
+              <span class="text-amber-500 font-bold">€ ${costNum.toFixed(2).replace('.', ',')}</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 flex-shrink-0">
+            <button type="button" onclick="openModalSavedTrip(${idx})" title="Modifica tratta salvata" class="p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-amber-400 text-[10px] active:scale-95 transition">
+              ✏️
+            </button>
+            <button type="button" onclick="deleteSavedTrip(${idx})" title="Elimina tratta salvata" class="p-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-400 hover:bg-rose-500/20 text-[10px] active:scale-95 transition">
+              🗑️
+            </button>
+          </div>
+        </div>
+
+        <button type="button" onclick="repeatSavedTrip(${idx})" class="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition">
+          <span>🔄</span> <span>Ripeti Tratta</span>
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function openModalSavedTrip(editIdx = -1) {
+  const car = appCars[activeCarIndex];
+  const modal = document.getElementById('modalSavedTrip');
+  const mainEl = document.getElementById('appMain');
+  if (!modal || !car) return;
+  if (!Array.isArray(car.savedTrips)) car.savedTrips = [];
+
+  const idxIn = document.getElementById('savedTripEditIndex');
+  const titleHead = document.getElementById('savedTripModalTitle');
+  const titleIn = document.getElementById('savedTripInputTitle');
+  const kmIn = document.getElementById('savedTripInputKm');
+  const durIn = document.getElementById('savedTripInputDuration');
+  const consIn = document.getElementById('savedTripInputCons');
+  const costIn = document.getElementById('savedTripInputCost');
+
+  const isEdit = (typeof editIdx === 'number' && editIdx >= 0 && car.savedTrips[editIdx]);
+  if (idxIn) idxIn.value = isEdit ? String(editIdx) : '-1';
+  if (titleHead) titleHead.innerText = isEdit ? 'Modifica Viaggio Salvabile' : 'Nuovo Viaggio Salvabile';
+
+  if (isEdit) {
+    const st = car.savedTrips[editIdx];
+    if (titleIn) titleIn.value = st.title || '';
+    if (kmIn) kmIn.value = st.km;
+    if (durIn) durIn.value = st.durationMinutes;
+    if (consIn) consIn.value = Number(st.consumption).toFixed(2);
+    if (costIn) costIn.value = Number(st.cost).toFixed(2);
+  } else {
+    if (titleIn) titleIn.value = '';
+    if (kmIn) kmIn.value = '';
+    if (durIn) durIn.value = '';
+    if (consIn) consIn.value = '';
+    if (costIn) costIn.value = '';
+  }
+
+  modal.classList.remove('hidden');
+  if (mainEl) mainEl.classList.add('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = 'hidden';
+  }
+}
+
+function closeModalSavedTrip() {
+  const modal = document.getElementById('modalSavedTrip');
+  const mainEl = document.getElementById('appMain');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  if (mainEl) mainEl.classList.remove('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = '';
+  }
+}
+
+function recalcSavedTripSuggestions() {
+  const car = appCars[activeCarIndex];
+  const km = parseFloat(document.getElementById('savedTripInputKm')?.value);
+  const dur = parseFloat(document.getElementById('savedTripInputDuration')?.value);
+  if (!car || isNaN(km) || km <= 0) return;
+
+  const dyn = calculateDynamicTripConsumption(car, km, (isNaN(dur) || dur <= 0) ? 30 : dur);
+  const consIn = document.getElementById('savedTripInputCons');
+  const costIn = document.getElementById('savedTripInputCost');
+  if (consIn) consIn.value = dyn.consumptionL100.toFixed(2);
+  if (costIn) costIn.value = dyn.cost.toFixed(2);
+}
+
+function recalcSavedTripCostFromCons() {
+  const car = appCars[activeCarIndex];
+  const km = parseFloat(document.getElementById('savedTripInputKm')?.value);
+  const cons = parseFloat(document.getElementById('savedTripInputCons')?.value);
+  if (!car || isNaN(km) || km <= 0 || isNaN(cons) || cons <= 0) return;
+
+  const liters = km * (cons / 100);
+  const cost = liters * getCarBaseFuelPrice(car);
+  const costIn = document.getElementById('savedTripInputCost');
+  if (costIn) costIn.value = cost.toFixed(2);
+}
+
+function saveSavedTripTemplate() {
+  const car = appCars[activeCarIndex];
+  if (!car) return;
+  if (!Array.isArray(car.savedTrips)) car.savedTrips = [];
+
+  const editIdx = parseInt(document.getElementById('savedTripEditIndex')?.value, 10);
+  const title = (document.getElementById('savedTripInputTitle')?.value || '').trim();
+  const km = parseFloat(document.getElementById('savedTripInputKm')?.value);
+  const dur = parseInt(document.getElementById('savedTripInputDuration')?.value, 10);
+  let cons = parseFloat(document.getElementById('savedTripInputCons')?.value);
+  let cost = parseFloat(document.getElementById('savedTripInputCost')?.value);
+
+  if (!title) {
+    alert("Inserisci un nome per la tratta (es. Casa ➔ Lavoro).");
+    return;
+  }
+  if (isNaN(km) || km <= 0) {
+    alert("Inserisci i chilometri della tratta.");
+    return;
+  }
+  const finalDur = (!isNaN(dur) && dur > 0) ? dur : 30;
+  const fallbackDyn = calculateDynamicTripConsumption(car, km, finalDur);
+  if (isNaN(cons) || cons <= 0) cons = fallbackDyn.consumptionL100;
+  const fixedLiters = parseFloat((km * (cons / 100)).toFixed(2));
+  if (isNaN(cost) || cost < 0) cost = parseFloat((fixedLiters * getCarBaseFuelPrice(car)).toFixed(2));
+
+  const templateObj = {
+    id: (editIdx >= 0 && car.savedTrips[editIdx]) ? car.savedTrips[editIdx].id : ('saved_trip_' + Date.now()),
+    title,
+    km: parseFloat(km.toFixed(1)),
+    durationMinutes: finalDur,
+    consumption: parseFloat(cons.toFixed(2)),
+    liters: fixedLiters,
+    cost: parseFloat(cost.toFixed(2)),
+    avgSpeed: Math.max(5, Math.round(km / (finalDur / 60)))
+  };
+
+  if (!isNaN(editIdx) && editIdx >= 0 && car.savedTrips[editIdx]) {
+    car.savedTrips[editIdx] = templateObj;
+  } else {
+    car.savedTrips.push(templateObj);
+  }
+
+  saveCars();
+  closeModalSavedTrip();
+  renderAll();
+}
+
+function deleteSavedTrip(idx) {
+  const car = appCars[activeCarIndex];
+  if (!car || !Array.isArray(car.savedTrips) || !car.savedTrips[idx]) return;
+  if (!confirm(`Vuoi eliminare "${car.savedTrips[idx].title}" dai viaggi salvabili?`)) return;
+  car.savedTrips.splice(idx, 1);
+  saveCars();
+  renderAll();
+}
+
+function repeatSavedTrip(idx) {
+  const car = appCars[activeCarIndex];
+  if (!car || !Array.isArray(car.savedTrips) || !car.savedTrips[idx]) return;
+  const st = car.savedTrips[idx];
+
+  // Registra la tratta con le IDENTICHE caratteristiche salvate (senza cambiare tempo, km, consumo o costo)
+  const kmVal = parseFloat(st.km);
+  const durVal = parseInt(st.durationMinutes, 10);
+  const consVal = parseFloat(st.consumption);
+  const litersVal = (st.liters !== undefined && parseFloat(st.liters) > 0)
+    ? parseFloat(st.liters)
+    : parseFloat((kmVal * (consVal / 100)).toFixed(2));
+  const costVal = parseFloat(st.cost);
+  const avgSpd = st.avgSpeed || Math.max(5, Math.round(kmVal / (durVal / 60)));
+
+  const now = new Date();
+  const isoDate = getSystemDateKey(now);
+  const timeStr = getSystemTimeKey(now);
+  const timestamp = now.getTime();
+  const dateLabel = formatTransactionDisplayDate({ timestamp, isoDate, time: timeStr });
+
+  car.currentOdo = (car.currentOdo || 0) + Math.round(kmVal);
+  applyTripFuelDeduction(car, litersVal);
+  car.trips.unshift({
+    id: 'trip_saved_' + Date.now(),
+    title: st.title,
+    date: dateLabel,
+    isoDate,
+    time: timeStr,
+    timestamp,
+    km: kmVal,
+    durationMinutes: durVal,
+    consumption: consVal,
+    liters: litersVal,
+    avgSpeed: avgSpd,
+    driveProfile: 'Salvata ⭐',
+    cost: costVal
+  });
+  car.trips.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+  saveCars();
+  renderAll();
+
+  const banner = document.getElementById('iosNotificationBanner');
+  const msg = document.getElementById('notifBannerMessage');
+  if (banner && msg) {
+    msg.innerHTML = `⭐ <b>Tratta Registrata:</b> ${st.title} — <b>${kmVal} km</b> • <b>${durVal} min</b> • <b>${consVal.toFixed(2).replace('.', ',')} L/100km</b> • <b>€ ${costVal.toFixed(2).replace('.', ',')}</b>.`;
+    banner.classList.remove('hidden');
+    setTimeout(() => banner.classList.add('hidden'), 5000);
+  }
 }
 
 // ==================== AUTO-START BLUETOOTH & GESTIONE SOSTA ====================
@@ -3771,6 +4101,7 @@ function switchTab(tab) {
     renderInsurance();
   } else if (tab === 'trips') {
     renderTrips(car);
+    renderSavedTrips(car);
     renderParking(car);
   } else if (tab === 'calendar') {
     renderCalendar();

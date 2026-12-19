@@ -587,77 +587,44 @@
           </div>
         </div>
 
-        <!-- CARD AUTO-START BLUETOOTH & OPZIONE 4 -->
-        <div class="p-4 rounded-2xl bg-gradient-to-br from-indigo-500/10 via-[var(--bg-card)] to-[var(--bg-card)] border border-indigo-500/30 shadow-sm space-y-3">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold text-sm">
-                📶
+        <!-- RETTANGOLO CENTRALE: CARTELLA "I MIEI VIAGGI" -->
+        <button type="button" onclick="openAllTripsFolderModal()" class="w-full p-4 rounded-2xl bg-gradient-to-br from-blue-500/15 via-[var(--bg-card)] to-[var(--bg-card)] border border-blue-500/35 hover:border-blue-400 shadow-sm flex items-center justify-between gap-3 transition active:scale-[0.98] text-left group">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-2xl bg-blue-500/20 border border-blue-500/35 text-blue-400 flex items-center justify-center text-xl flex-shrink-0 shadow-inner">
+              📁
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs font-black text-[var(--text-main)] flex items-center gap-1.5">
+                <span>I Miei Viaggi</span>
+                <span id="tripsFolderCountBadge" class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30 font-mono">0</span>
+              </div>
+              <div id="tripsFolderSubLabel" class="text-[10.5px] text-[var(--text-muted)] truncate mt-0.5">Tocca per aprire lo storico completo delle tratte</div>
+            </div>
+          </div>
+          <span class="px-3 py-1.5 rounded-xl bg-blue-600 group-hover:bg-blue-500 text-white font-bold text-[10.5px] whitespace-nowrap shadow-sm transition">
+            Apri ➔
+          </span>
+        </button>
+
+        <!-- SEZIONE: VIAGGI SALVABILI (TRATTE FREQUENTI CON CARATTERISTICHE FISSE) -->
+        <div class="p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] shadow-sm space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center text-sm font-bold">
+                ⭐
               </div>
               <div>
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-bold text-[var(--text-main)]">Auto-Start Bluetooth & GPS</span>
-                  <span id="btActiveBadge" class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-zinc-750 text-zinc-300 border border-zinc-700">Standby</span>
-                </div>
-                <div class="text-[10px] text-[var(--text-muted)]">Vivavoce Associato: <b id="btDeviceNameLabel" class="text-indigo-400">Bluetooth Auto 1</b></div>
+                <h3 class="text-xs font-black text-[var(--text-main)]">Viaggi Salvabili</h3>
+                <p class="text-[10px] text-[var(--text-muted)]">Tratte frequenti con km, tempo, consumo e costo fissi</p>
               </div>
             </div>
-
-            <!-- Toggle Abilita/Disabilita Persistente -->
-            <label class="relative inline-flex items-center cursor-pointer" title="Attiva/Disattiva Auto-Start Bluetooth">
-              <input type="checkbox" id="toggleBtAutoStart" onchange="toggleBtAutoStartPreference(this.checked)" checked class="sr-only peer">
-              <div class="w-9 h-5 bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
-            </label>
-          </div>
-
-          <!-- Box Viaggio in corso quando connesso a BT -->
-          <div id="btLiveTripBox" class="hidden p-3 rounded-xl bg-indigo-500/15 border border-indigo-500/40 space-y-2">
-            <div class="flex justify-between items-center text-xs">
-              <span class="text-indigo-400 font-bold flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full bg-indigo-400 animate-ping"></span>
-                <span id="btLiveStatusModeLabel">GPS Reale + Orario Attivo...</span>
-              </span>
-              <span id="btLiveTimer" class="font-mono font-bold text-[var(--text-main)]">00:00</span>
-            </div>
-            <div class="grid grid-cols-3 gap-1.5 pt-1 text-center">
-              <div class="p-1.5 rounded-lg bg-black/25 border border-indigo-500/20">
-                <div class="text-[9px] text-[var(--text-muted)]">Distanza</div>
-                <div id="btLiveKm" class="text-xs font-black font-mono text-indigo-400">0.0 km</div>
-              </div>
-              <div class="p-1.5 rounded-lg bg-black/25 border border-indigo-500/20">
-                <div class="text-[9px] text-[var(--text-muted)]">Consumo Din.</div>
-                <div id="btLiveCons" class="text-xs font-black font-mono text-cyan-400">-- L/100</div>
-              </div>
-              <div class="p-1.5 rounded-lg bg-black/25 border border-indigo-500/20">
-                <div class="text-[9px] text-[var(--text-muted)]">Vel. Media</div>
-                <div id="btLiveSpeed" class="text-xs font-black font-mono text-amber-400">-- km/h</div>
-              </div>
-            </div>
-            <div class="flex justify-between items-center pt-0.5 text-[9.5px] text-[var(--text-muted)]">
-              <span id="btLiveGpsAccuracyLabel">🛰️ Sensore GPS in ascolto...</span>
-              <button type="button" onclick="addSimulatedBtKmStep()" class="px-2 py-0.5 rounded-md bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 font-semibold border border-indigo-500/30 active:scale-95 transition">
-                +1.5 km (Test)
-              </button>
-            </div>
-          </div>
-
-          <!-- Controlli Bluetooth & Avvio Rapido -->
-          <div class="grid grid-cols-2 gap-2.5 pt-0.5">
-            <button id="btnBtConnect" onclick="triggerBtConnect()" class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition shadow-sm">
-              <span>🚗</span>
-              <span>Avvia Guida BT</span>
-            </button>
-            <button id="btnBtDisconnect" onclick="triggerBtDisconnect()" disabled class="py-2.5 px-3 rounded-xl bg-zinc-800 text-zinc-500 font-bold text-xs flex items-center justify-center gap-1.5 transition">
-              <span>🅿️</span>
-              <span>Arrivo & Sosta</span>
+            <button type="button" onclick="openModalSavedTrip()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-[10.5px] whitespace-nowrap shadow-sm active:scale-95 transition">
+              + Salva Tratta
             </button>
           </div>
 
-          <div class="flex justify-between items-center pt-0.5 text-[10px] text-[var(--text-muted)]">
-            <span>Persistente anche a schermo spento • Calcolo L/100km</span>
-            <button onclick="openModal('modalIosShortcuts')" class="text-indigo-400 hover:underline font-bold flex items-center gap-0.5">
-              ⚡ Configura Auto-Start iOS ⓘ
-            </button>
+          <div id="savedTripsListContainer" class="space-y-2">
+            <!-- Popolato da renderSavedTrips() -->
           </div>
         </div>
 
@@ -756,10 +723,6 @@
               <span class="text-[9px] font-bold">Raggiungi</span>
             </button>
           </div>
-        </div>
-
-        <div id="tripsListContainer" class="space-y-2">
-          <!-- Popolato via JS -->
         </div>
 
         <!-- Signature nel tab viaggi -->
@@ -2102,6 +2065,88 @@
     </div>
   </div>
 
-  <script src="./app.js?v=8"></script>
+  <!-- ==================== SCHERMATA CARTELLA: TUTTI I MIEI VIAGGI ==================== -->
+  <div id="modalAllTripsFolder" onclick="closeAllTripsFolderModal()" class="fixed inset-0 z-[9999] hidden bg-black flex justify-center items-start px-3.5 overflow-y-auto" style="background-color:#000000 !important; padding-top: max(calc(env(safe-area-inset-top) + 14px), 52px); padding-bottom: max(calc(env(safe-area-inset-bottom) + 24px), 32px);">
+    <div onclick="event.stopPropagation()" class="w-full max-w-lg mx-auto space-y-3 text-white">
+      <div class="sticky top-0 z-10 bg-black/95 pb-2.5 border-b border-zinc-800 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button type="button" onclick="closeAllTripsFolderModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-bold text-xs active:scale-95 transition">
+            ← Indietro
+          </button>
+          <div class="min-w-0">
+            <h3 class="font-black text-xs text-white truncate flex items-center gap-1.5">
+              <span>📁</span> <span id="tripsFolderModalTitle">I Miei Viaggi</span>
+            </h3>
+            <p id="tripsFolderModalSub" class="text-[10px] text-zinc-400 truncate">Storico completo delle tratte registrate</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeAllTripsFolderModal(); openModal('modalTrip');" class="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10.5px] whitespace-nowrap active:scale-95 transition">
+          + Viaggio
+        </button>
+      </div>
+
+      <div id="tripsListContainer" class="space-y-2.5 pb-6">
+        <!-- Popolato da renderTrips() -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CREA / MODIFICA VIAGGIO SALVABILE ==================== -->
+  <div id="modalSavedTrip" onclick="closeModalSavedTrip()" class="fixed inset-0 z-[9999] hidden bg-black flex justify-center items-center p-4" style="background-color:#000000 !important;">
+    <div onclick="event.stopPropagation()" class="bg-[#0e0e11] border border-zinc-800 text-white rounded-3xl max-w-xs w-full p-5 space-y-3.5 shadow-2xl text-xs max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+        <div class="flex items-center gap-2">
+          <span class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-base">⭐</span>
+          <div>
+            <h3 id="savedTripModalTitle" class="font-black text-xs text-white">Nuovo Viaggio Salvabile</h3>
+            <p class="text-[10px] text-zinc-400">Caratteristiche fisse da ripetere con un tocco</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModalSavedTrip()" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900">✕</button>
+      </div>
+
+      <input type="hidden" id="savedTripEditIndex" value="-1">
+
+      <div class="space-y-2.5">
+        <div>
+          <label class="block text-zinc-300 text-[10px] font-bold mb-1">Nome / Percorso Frequente</label>
+          <input type="text" id="savedTripInputTitle" placeholder="es. Casa ➔ Lavoro A/R" class="w-full bg-black border border-zinc-700 text-white rounded-xl px-3 py-2 font-bold focus:outline-none focus:border-amber-500">
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-zinc-300 text-[10px] font-bold mb-1">Distanza (km)</label>
+            <input type="number" step="0.1" min="0.1" id="savedTripInputKm" oninput="recalcSavedTripSuggestions()" placeholder="es. 24.5" class="w-full bg-black border border-zinc-700 text-white rounded-xl px-3 py-2 font-mono font-bold focus:outline-none focus:border-amber-500">
+          </div>
+          <div>
+            <label class="block text-zinc-300 text-[10px] font-bold mb-1">Durata (min)</label>
+            <input type="number" min="1" id="savedTripInputDuration" oninput="recalcSavedTripSuggestions()" placeholder="es. 30" class="w-full bg-black border border-zinc-700 text-white rounded-xl px-3 py-2 font-mono font-bold focus:outline-none focus:border-amber-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-zinc-300 text-[10px] font-bold mb-1">Consumo Fisso (L/100km)</label>
+            <input type="number" step="0.01" min="0.1" id="savedTripInputCons" oninput="recalcSavedTripCostFromCons()" placeholder="es. 5.40" class="w-full bg-black border border-zinc-700 text-cyan-400 rounded-xl px-3 py-2 font-mono font-bold focus:outline-none focus:border-cyan-400">
+          </div>
+          <div>
+            <label class="block text-zinc-300 text-[10px] font-bold mb-1">Costo Fisso (€)</label>
+            <input type="number" step="0.01" min="0" id="savedTripInputCost" placeholder="es. 2.35" class="w-full bg-black border border-zinc-700 text-amber-400 rounded-xl px-3 py-2 font-mono font-bold focus:outline-none focus:border-amber-400">
+          </div>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-200 leading-relaxed">
+          🔒 Quando premi <b>Ripeti Tratta</b> su questo viaggio, vengono registrati <b>esattamente gli stessi km, minuti, consumo L/100km e costo €</b> senza alcuna modifica.
+        </div>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeModalSavedTrip()" class="flex-1 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 font-semibold text-xs">Annulla</button>
+        <button type="button" onclick="saveSavedTripTemplate()" class="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs shadow active:scale-95 transition">Salva Tratta</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=9"></script>
 </body>
 </html>
