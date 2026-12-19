@@ -1052,6 +1052,7 @@ if (typeof document !== 'undefined') {
       closeModalTankSetup();
       closeAllTripsFolderModal();
       closeModalSavedTrip();
+      closeSavedTripsFolderModal();
     }
   });
 }
@@ -3327,10 +3328,54 @@ function closeAllTripsFolderModal() {
   }
 }
 
+function openSavedTripsFolderModal() {
+  const car = appCars[activeCarIndex];
+  const modal = document.getElementById('modalSavedTripsFolder');
+  const mainEl = document.getElementById('appMain');
+  if (!modal || !car) return;
+
+  renderSavedTrips(car);
+  modal.classList.remove('hidden');
+  if (mainEl) mainEl.classList.add('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = 'hidden';
+  }
+}
+
+function closeSavedTripsFolderModal() {
+  const modal = document.getElementById('modalSavedTripsFolder');
+  const mainEl = document.getElementById('appMain');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  if (mainEl) mainEl.classList.remove('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = '';
+  }
+}
+
 function renderSavedTrips(car) {
   const container = document.getElementById('savedTripsListContainer');
-  if (!container || !car) return;
+  if (!car) return;
   if (!Array.isArray(car.savedTrips)) car.savedTrips = [];
+
+  const count = car.savedTrips.length;
+  const badgeEl = document.getElementById('savedTripsFolderCountBadge');
+  if (badgeEl) badgeEl.innerText = String(count);
+  const subEl = document.getElementById('savedTripsFolderSubLabel');
+  if (subEl) {
+    const word = count === 1 ? 'tratta salvata' : 'tratte salvate';
+    subEl.innerText = count > 0
+      ? `${count} ${word} • Tocca per aprire e ripetere`
+      : 'Nessuna tratta salvata • Tocca per aggiungerne';
+  }
+  const modalTitle = document.getElementById('savedTripsFolderModalTitle');
+  if (modalTitle) modalTitle.innerText = `Viaggi Salvabili • ${car.name}`;
+  const modalSub = document.getElementById('savedTripsFolderModalSub');
+  if (modalSub) {
+    modalSub.innerText = `${count} ${count === 1 ? 'tratta frequente' : 'tratte frequenti'} con caratteristiche fisse`;
+  }
+
+  if (!container) return;
 
   if (car.savedTrips.length === 0) {
     container.innerHTML = `
@@ -3427,12 +3472,16 @@ function openModalSavedTrip(editIdx = -1) {
 
 function closeModalSavedTrip() {
   const modal = document.getElementById('modalSavedTrip');
+  const folderModal = document.getElementById('modalSavedTripsFolder');
   const mainEl = document.getElementById('appMain');
   if (!modal) return;
   modal.classList.add('hidden');
-  if (mainEl) mainEl.classList.remove('invisible', 'pointer-events-none');
-  if (typeof document !== 'undefined' && document.body) {
-    document.body.style.overflow = '';
+  const isFolderStillOpen = folderModal && !folderModal.classList.contains('hidden');
+  if (!isFolderStillOpen) {
+    if (mainEl) mainEl.classList.remove('invisible', 'pointer-events-none');
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.style.overflow = '';
+    }
   }
 }
 
@@ -3559,6 +3608,7 @@ function repeatSavedTrip(idx) {
   car.trips.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 
   saveCars();
+  closeSavedTripsFolderModal();
   renderAll();
 
   const banner = document.getElementById('iosNotificationBanner');

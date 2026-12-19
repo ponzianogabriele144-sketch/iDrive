@@ -606,27 +606,24 @@
           </span>
         </button>
 
-        <!-- SEZIONE: VIAGGI SALVABILI (TRATTE FREQUENTI CON CARATTERISTICHE FISSE) -->
-        <div class="p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] shadow-sm space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <div class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center text-sm font-bold">
-                ⭐
-              </div>
-              <div>
-                <h3 class="text-xs font-black text-[var(--text-main)]">Viaggi Salvabili</h3>
-                <p class="text-[10px] text-[var(--text-muted)]">Tratte frequenti con km, tempo, consumo e costo fissi</p>
-              </div>
+        <!-- RETTANGOLO CENTRALE: CARTELLA "VIAGGI SALVABILI" -->
+        <button type="button" onclick="openSavedTripsFolderModal()" class="w-full p-4 rounded-2xl bg-gradient-to-br from-amber-500/15 via-[var(--bg-card)] to-[var(--bg-card)] border border-amber-500/35 hover:border-amber-400 shadow-sm flex items-center justify-between gap-3 transition active:scale-[0.98] text-left group">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-500/35 text-amber-400 flex items-center justify-center text-xl flex-shrink-0 shadow-inner">
+              ⭐
             </div>
-            <button type="button" onclick="openModalSavedTrip()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-[10.5px] whitespace-nowrap shadow-sm active:scale-95 transition">
-              + Salva Tratta
-            </button>
+            <div class="min-w-0">
+              <div class="text-xs font-black text-[var(--text-main)] flex items-center gap-1.5">
+                <span>Viaggi Salvabili</span>
+                <span id="savedTripsFolderCountBadge" class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 font-mono">0</span>
+              </div>
+              <div id="savedTripsFolderSubLabel" class="text-[10.5px] text-[var(--text-muted)] truncate mt-0.5">Tratte frequenti da ripetere con un tocco</div>
+            </div>
           </div>
-
-          <div id="savedTripsListContainer" class="space-y-2">
-            <!-- Popolato da renderSavedTrips() -->
-          </div>
-        </div>
+          <span class="px-3 py-1.5 rounded-xl bg-amber-500 group-hover:bg-amber-400 text-black font-bold text-[10.5px] whitespace-nowrap shadow-sm transition">
+            Apri ➔
+          </span>
+        </button>
 
         <!-- CARD ULTIMA SOSTA & PARCHEGGIO SALVATO CON MAPPA INTEGRATA -->
         <div id="parkingCard" class="p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] shadow-sm space-y-2.5">
@@ -2091,6 +2088,32 @@
     </div>
   </div>
 
+  <!-- ==================== SCHERMATA CARTELLA: VIAGGI SALVABILI ==================== -->
+  <div id="modalSavedTripsFolder" onclick="closeSavedTripsFolderModal()" class="fixed inset-0 z-[9998] hidden bg-black flex justify-center items-start px-3.5 overflow-y-auto" style="background-color:#000000 !important; padding-top: max(calc(env(safe-area-inset-top) + 14px), 52px); padding-bottom: max(calc(env(safe-area-inset-bottom) + 24px), 32px);">
+    <div onclick="event.stopPropagation()" class="w-full max-w-lg mx-auto space-y-3 text-white">
+      <div class="sticky top-0 z-10 bg-black/95 pb-2.5 border-b border-zinc-800 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button type="button" onclick="closeSavedTripsFolderModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-bold text-xs active:scale-95 transition">
+            ← Indietro
+          </button>
+          <div class="min-w-0">
+            <h3 class="font-black text-xs text-white truncate flex items-center gap-1.5">
+              <span>⭐</span> <span id="savedTripsFolderModalTitle">Viaggi Salvabili</span>
+            </h3>
+            <p id="savedTripsFolderModalSub" class="text-[10px] text-zinc-400 truncate">Tratte frequenti con caratteristiche fisse</p>
+          </div>
+        </div>
+        <button type="button" onclick="openModalSavedTrip()" class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-black text-[10.5px] whitespace-nowrap active:scale-95 transition shadow-sm">
+          + Salva Tratta
+        </button>
+      </div>
+
+      <div id="savedTripsListContainer" class="space-y-2.5 pb-6">
+        <!-- Popolato da renderSavedTrips() -->
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: CREA / MODIFICA VIAGGIO SALVABILE ==================== -->
   <div id="modalSavedTrip" onclick="closeModalSavedTrip()" class="fixed inset-0 z-[9999] hidden bg-black flex justify-center items-center p-4" style="background-color:#000000 !important;">
     <div onclick="event.stopPropagation()" class="bg-[#0e0e11] border border-zinc-800 text-white rounded-3xl max-w-xs w-full p-5 space-y-3.5 shadow-2xl text-xs max-h-[92vh] overflow-y-auto">
@@ -2147,6 +2170,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=9"></script>
+  <script src="./app.js?v=10"></script>
 </body>
 </html>
