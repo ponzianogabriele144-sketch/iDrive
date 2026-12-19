@@ -836,8 +836,8 @@
           <div class="flex items-center gap-2.5">
             <span class="text-2xl">📄</span>
             <div>
-              <div class="text-xs font-bold text-[var(--text-main)]">Documento Completo con Grafico & Tratte</div>
-              <div class="text-[11px] text-[var(--text-muted)]">Raccoglie grafico comparativo, tratte 24h e stato polizze</div>
+              <div class="text-xs font-bold text-[var(--text-main)]">Documento Completo Rifornimenti & Report</div>
+              <div class="text-[11px] text-[var(--text-muted)]">Somma esatta dei rifornimenti del mese, grafico spese e polizze</div>
             </div>
           </div>
 
@@ -845,6 +845,46 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             Genera & Visualizza PDF Ufficiale
           </button>
+        </div>
+
+        <!-- NUOVA SEZIONE: Spesa Mensile da Somma Rifornimenti (Solo Pieni Effettuati) -->
+        <div class="bg-[var(--bg-card)] border border-[var(--border-color)] p-4 rounded-2xl shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div class="w-7 h-7 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold text-xs">⛽</div>
+              <div>
+                <h3 class="text-xs font-bold text-[var(--text-main)]">Spesa Mensile Rifornimenti</h3>
+                <p id="statRefuelMonthSub" class="text-[10px] text-[var(--text-muted)]">Somma esatta dei pieni del mese corrente</p>
+              </div>
+            </div>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 font-bold border border-amber-500/30">Solo Pieni</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-0.5">
+            <div class="p-3 rounded-xl bg-[var(--bg-sub)] border border-[var(--border-color)] space-y-1">
+              <div class="text-[10px] text-[var(--text-muted)] flex items-center justify-between">
+                <span>Auto Attiva</span>
+                <span class="text-amber-400">🚗</span>
+              </div>
+              <div id="statRefuelMonthTotalCar" class="text-xl font-black text-amber-500 font-mono">€ 0,00</div>
+              <div class="text-[10px] text-[var(--text-muted)] flex justify-between">
+                <span>Rifornimenti:</span>
+                <span id="statRefuelMonthCountCar" class="font-bold text-[var(--text-main)] font-mono">0 pieni</span>
+              </div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-[var(--bg-sub)] border border-[var(--border-color)] space-y-1">
+              <div class="text-[10px] text-[var(--text-muted)] flex items-center justify-between">
+                <span>Tutto il Garage</span>
+                <span class="text-amber-400">🗓️</span>
+              </div>
+              <div id="statRefuelMonthTotalGarage" class="text-xl font-black text-amber-400 font-mono">€ 0,00</div>
+              <div class="text-[10px] text-[var(--text-muted)] flex justify-between">
+                <span>Rifornimenti:</span>
+                <span id="statRefuelMonthCountGarage" class="font-bold text-[var(--text-main)] font-mono">0 pieni</span>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- NUOVA SEZIONE: Consumo Carburante in Litri (Giornaliero & Mensile) -->
@@ -912,8 +952,8 @@
           </div>
           <div class="space-y-1.5 text-[11px] text-[var(--text-sub)]">
             <div class="flex items-center gap-2"><span>📈</span> <span><b>Grafico dell'andamento carburante</b> di tutte le auto.</span></div>
-            <div class="flex items-center gap-2"><span>📋</span> <span><b>Tabella dettagliata dei tratti:</b> km, costo, durata, auto usata.</span></div>
-            <div class="flex items-center gap-2"><span>⏰</span> <span><b>Resoconto delle ultime 24 ore</b> (pronto per invio ore 8:00).</span></div>
+            <div class="flex items-center gap-2"><span>⛽</span> <span><b>Somma esatta dei rifornimenti del mese:</b> elenco di ogni pieno e totale speso.</span></div>
+            <div class="flex items-center gap-2"><span>💧</span> <span><b>Resoconto litri riforniti</b> (ultimo pieno, media giornaliera e totale mese).</span></div>
             <div class="flex items-center gap-2"><span>🛡️</span> <span><b>Stato scadenze assicurative</b> e chilometraggio odometri.</span></div>
           </div>
         </div>
@@ -1111,7 +1151,7 @@
           <span class="text-xl">📄</span>
           <div>
             <h3 class="font-bold text-white text-xs">Report PDF Ufficiale Completo</h3>
-            <p class="text-[10px] text-zinc-400">Generato: 14 Ottobre 2026, ore 08:00</p>
+            <p id="pdfGeneratedDateLabel" class="text-[10px] text-zinc-400">Generato adesso</p>
           </div>
         </div>
         <button onclick="closeModal('modalPdfReport')" class="text-zinc-400 hover:text-white p-1">✕</button>
@@ -1122,12 +1162,21 @@
         <!-- Intestazione Documento -->
         <div class="flex justify-between items-start border-b border-zinc-300 pb-2">
           <div>
-            <div class="font-black text-xs text-black">RESOCONTO DETTAGLIATO CARBURANTE & TRATTE</div>
+            <div class="font-black text-xs text-black">RESOCONTO MENSILE RIFORNIMENTI CARBURANTE</div>
             <div class="text-[9px] text-zinc-600 font-medium">Proprietario: Gabriele Ponziano • Uso Personale</div>
           </div>
-          <div class="text-[9px] text-right text-zinc-600 font-mono">
-            Rif. 24h & Mensile
+          <div id="pdfHeaderMonthBadge" class="text-[9px] text-right text-zinc-600 font-mono">
+            Mese Corrente
           </div>
+        </div>
+
+        <!-- Riepilogo Somma Rifornimenti del Mese (Solo Pieni Effettuati) -->
+        <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
+          <div>
+            <div class="text-[8.5px] font-bold uppercase tracking-wider text-amber-800">Totale Spesa Rifornimenti Mese</div>
+            <div id="pdfRefuelsCountSummary" class="text-[9px] text-zinc-600 font-medium">0 rifornimenti effettuati nel mese</div>
+          </div>
+          <div id="pdfTotalRefuelsMonthAmount" class="text-base font-black font-mono text-black">€ 0,00</div>
         </div>
 
         <!-- Box 1: Grafico Andamento Carburante Ripodotto nel PDF -->
@@ -1164,25 +1213,31 @@
           </div>
         </div>
 
-        <!-- Box 2: Tabella Dettagliata Tratte, Kilometri, Costi e Auto Usata -->
+        <!-- Box 2: Tabella Rifornimenti del Mese con Somma Finale -->
         <div class="space-y-1">
-          <div class="font-bold text-[10px] text-zinc-800">TABELLA CHILOMETRI & TRATTE (CON RESOCONTO ULTIME 24H):</div>
+          <div class="font-bold text-[10px] text-zinc-800">ELENCO RIFORNIMENTI DEL MESE (SOMMA PIENI):</div>
           <div class="overflow-hidden border border-zinc-200 rounded-xl">
             <table class="w-full text-[9px] text-left">
               <thead class="bg-zinc-100 text-zinc-700 font-bold border-b border-zinc-200">
                 <tr>
                   <th class="p-1.5">Data / Ora</th>
-                  <th class="p-1.5">Auto Usata</th>
-                  <th class="p-1.5">Tratta Percorsa</th>
-                  <th class="p-1.5 text-right">Km</th>
-                  <th class="p-1.5 text-right">Costo Gasolio</th>
+                  <th class="p-1.5">Auto</th>
+                  <th class="p-1.5 text-right">Litri</th>
+                  <th class="p-1.5 text-right">€/L</th>
+                  <th class="p-1.5 text-right">Importo</th>
                 </tr>
               </thead>
               <tbody id="pdfTripsTableBody" class="divide-y divide-zinc-200 text-zinc-800">
                 <tr>
-                  <td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun viaggio registrato al momento. Registra un viaggio per vederlo nel PDF.</td>
+                  <td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun rifornimento registrato nel mese corrente.</td>
                 </tr>
               </tbody>
+              <tfoot id="pdfRefuelsTableFoot" class="bg-amber-50 border-t border-amber-200 font-bold text-black">
+                <tr>
+                  <td colspan="4" class="p-1.5">TOTALE RIFORNIMENTI MESE (0 pieni)</td>
+                  <td class="p-1.5 text-right font-mono">€ 0,00</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>
@@ -1190,8 +1245,8 @@
         <!-- Box: Consumo Carburante Effettivo in Litri (Giornaliero & Mensile) -->
         <div class="space-y-1 border border-zinc-200 rounded-xl p-2.5 bg-zinc-50">
           <div class="font-bold text-[10px] text-zinc-800 flex justify-between items-center">
-            <span>RESOCONTO LITRI CONSUMATI (GIORNALIERO & MENSILE):</span>
-            <span class="text-[9px] text-zinc-500 font-mono">Ottobre 2026</span>
+            <span>RESOCONTO LITRI RIFORNITI (GIORNALIERO & MENSILE):</span>
+            <span id="pdfLitersMonthLabel" class="text-[9px] text-zinc-500 font-mono">Mese Corrente</span>
           </div>
           <div class="grid grid-cols-3 gap-2 text-center text-[9px]">
             <div class="bg-white p-2 rounded-lg border border-zinc-200 shadow-sm">

@@ -2044,17 +2044,35 @@ function renderAll() {
   // Banner assicurazione automatico a 14 giorni
   updateInsuranceAlertBanner();
 
-  // Calcoli spese del MESE CORRENTE (riparte da € 0,00 ogni 1° del mese) e km/ore reali
+  // Calcoli spese del MESE CORRENTE: SOLO somma effettiva dei rifornimenti effettuati nel mese (riparte da € 0,00 ogni 1° del mese)
   const currentMonthRefuels = (car.refuels || []).filter(r => isTransactionInCurrentMonth(r, now));
   const currentMonthFuel = currentMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
+  const currentMonthRefuelCountCar = currentMonthRefuels.length;
   const totalKm = (car.trips || []).reduce((acc, t) => acc + (parseFloat(t.km) || 0), 0);
   const currentMonthLitersCar = currentMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
   const currentMonthLitersGarage = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((a, r) => a + (parseFloat(r.liters) || 0), 0), 0);
+  const currentMonthFuelGarage = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0), 0);
+  const currentMonthRefuelCountGarage = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).length, 0);
 
   const kpiFuel = document.getElementById('kpiFuelTotal');
   if (kpiFuel) kpiFuel.innerText = '€ ' + currentMonthFuel.toFixed(2).replace('.', ',');
   const kpiFuelSub = document.getElementById('kpiFuelMonthLabel');
-  if (kpiFuelSub) kpiFuelSub.innerText = `Mese di ${IT_MONTH_NAMES[now.getMonth()]}`;
+  if (kpiFuelSub) {
+    const pieniWord = currentMonthRefuelCountCar === 1 ? 'rifornimento' : 'rifornimenti';
+    kpiFuelSub.innerText = `${IT_MONTH_NAMES[now.getMonth()]} • ${currentMonthRefuelCountCar} ${pieniWord}`;
+  }
+
+  // Aggiornamento Card "Spesa Mensile Rifornimenti" nella scheda Report/PDF
+  const statRefSub = document.getElementById('statRefuelMonthSub');
+  if (statRefSub) statRefSub.innerText = `Somma esatta dei pieni di ${IT_MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
+  const statRefTotCar = document.getElementById('statRefuelMonthTotalCar');
+  if (statRefTotCar) statRefTotCar.innerText = '€ ' + currentMonthFuel.toFixed(2).replace('.', ',');
+  const statRefCntCar = document.getElementById('statRefuelMonthCountCar');
+  if (statRefCntCar) statRefCntCar.innerText = `${currentMonthRefuelCountCar} ${currentMonthRefuelCountCar === 1 ? 'pieno' : 'pieni'}`;
+  const statRefTotGar = document.getElementById('statRefuelMonthTotalGarage');
+  if (statRefTotGar) statRefTotGar.innerText = '€ ' + currentMonthFuelGarage.toFixed(2).replace('.', ',');
+  const statRefCntGar = document.getElementById('statRefuelMonthCountGarage');
+  if (statRefCntGar) statRefCntGar.innerText = `${currentMonthRefuelCountGarage} ${currentMonthRefuelCountGarage === 1 ? 'pieno' : 'pieni'}`;
 
   const kpiKm = document.getElementById('kpiKmTotal');
   if (kpiKm) kpiKm.innerText = totalKm.toLocaleString('it-IT') + ' km';
@@ -3282,6 +3300,7 @@ function renderCalendarMonthStats() {
 
   const daysInMonth = new Date(calendarViewYear, calendarViewMonth + 1, 0).getDate();
   let totCost = 0;
+  let refuelCount = 0;
   let totDriveMinutes = 0;
   let totKm = 0;
   let eventCount = 0;
@@ -3291,13 +3310,13 @@ function renderCalendarMonthStats() {
       (car.refuels || []).forEach(r => {
         if (isActivityOnCalendarDate(r, calendarViewYear, calendarViewMonth, d)) {
           totCost += parseFloat(r.totalCost) || 0;
+          refuelCount++;
           eventCount++;
         }
       });
       (car.trips || []).forEach(t => {
         if (isActivityOnCalendarDate(t, calendarViewYear, calendarViewMonth, d)) {
           totKm += parseFloat(t.km) || 0;
-          totCost += parseFloat(t.cost) || 0;
           totDriveMinutes += parseFloat(t.durationMinutes) || 0;
           eventCount++;
         }
@@ -3309,8 +3328,8 @@ function renderCalendarMonthStats() {
   const hoursFormatted = totHours.toFixed(1).replace('.', ',') + ' h';
 
   box.innerHTML = `
-    <div class="p-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-      <div class="text-[9px] text-[var(--text-muted)]">⛽ Spesa Mese</div>
+    <div class="p-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]" title="Somma dei soli rifornimenti effettuati nel mese">
+      <div class="text-[9px] text-[var(--text-muted)]">⛽ Pieni (${refuelCount})</div>
       <div class="text-[11px] font-bold text-amber-500 font-mono mt-0.5">€ ${totCost.toFixed(2).replace('.', ',')}</div>
     </div>
     <div class="p-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-color)]" title="Ore di Guida nel Mese">
@@ -3756,45 +3775,82 @@ function calcRefuelModalTotal() {
 // ==================== RENDERING REPORT PDF DINAMICO ====================
 function renderPdfReport() {
   const now = new Date();
-  // 1. Spese per auto nella legenda del PDF (Mese Corrente per tutto il garage)
+  const monthName = IT_MONTH_NAMES[now.getMonth()];
+  const yearNum = now.getFullYear();
+  const timeStr = getSystemTimeKey(now);
+
+  // Intestazione date reali
+  const genLabel = document.getElementById('pdfGeneratedDateLabel');
+  if (genLabel) genLabel.innerText = `Generato: ${now.getDate()} ${monthName} ${yearNum}, ore ${timeStr}`;
+  const hdrMonth = document.getElementById('pdfHeaderMonthBadge');
+  if (hdrMonth) hdrMonth.innerText = `${monthName} ${yearNum}`;
+  const litMonth = document.getElementById('pdfLitersMonthLabel');
+  if (litMonth) litMonth.innerText = `${monthName} ${yearNum}`;
+
+  // 1. Spese per auto nella legenda del PDF (SOLO somma rifornimenti del mese corrente per tutto il garage)
   const legendCont = document.getElementById('pdfLegendCarsContainer');
   if (legendCont) {
     let legHtml = '';
     appCars.forEach((c, idx) => {
       const color = CAR_PALETTE[idx % CAR_PALETTE.length];
-      const fuelCost = (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
+      const carMonthRefuels = (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now));
+      const fuelCost = carMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
       legHtml += `
         <div class="flex items-center gap-1">
           <span class="w-2 h-2 rounded-sm ${color.bg} inline-block"></span>
           <span>${c.name}:</span>
-          <span class="font-bold text-zinc-900">€ ${fuelCost.toFixed(1).replace('.', ',')}</span>
+          <span class="font-bold text-zinc-900">€ ${fuelCost.toFixed(2).replace('.', ',')}</span>
+          <span class="text-zinc-500">(${carMonthRefuels.length})</span>
         </div>
       `;
     });
     legendCont.innerHTML = legHtml;
   }
 
-  // 2. Tabella Tratte Dinamica
+  // 2. Raccolta di tutti i rifornimenti del mese corrente e calcolo SOMMA ESATTA
+  const allMonthRefuels = [];
+  appCars.forEach(c => {
+    (c.refuels || [])
+      .filter(r => isTransactionInCurrentMonth(r, now))
+      .forEach(r => allMonthRefuels.push({ ...r, carName: c.name }));
+  });
+  allMonthRefuels.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+  const totalMonthRefuelsCost = allMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
+  const refuelsCount = allMonthRefuels.length;
+  const refuelsWord = refuelsCount === 1 ? 'rifornimento' : 'rifornimenti';
+
+  const pdfTotalAmountEl = document.getElementById('pdfTotalRefuelsMonthAmount');
+  if (pdfTotalAmountEl) pdfTotalAmountEl.innerText = '€ ' + totalMonthRefuelsCost.toFixed(2).replace('.', ',');
+  const pdfCountSummaryEl = document.getElementById('pdfRefuelsCountSummary');
+  if (pdfCountSummaryEl) pdfCountSummaryEl.innerText = `${refuelsCount} ${refuelsWord} effettuati a ${monthName} ${yearNum}`;
+
+  // Tabella Rifornimenti del Mese nel PDF (invece della somma delle piccole tratte)
   const tbody = document.getElementById('pdfTripsTableBody');
   if (tbody) {
-    const allTrips = [];
-    appCars.forEach(c => {
-      (c.trips || []).forEach(t => allTrips.push({ ...t, carName: c.name }));
-    });
-
-    if (allTrips.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun viaggio registrato al momento. Registra un viaggio per vederlo nel PDF.</td></tr>`;
+    if (allMonthRefuels.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun rifornimento registrato a ${monthName} ${yearNum}.</td></tr>`;
     } else {
-      tbody.innerHTML = allTrips.map(t => `
+      tbody.innerHTML = allMonthRefuels.map(r => `
         <tr>
-          <td class="p-1.5 font-medium">${formatTransactionDisplayDate(t)}</td>
-          <td class="p-1.5 font-bold">${t.carName}</td>
-          <td class="p-1.5">${t.title}</td>
-          <td class="p-1.5 text-right font-mono">${t.km} km</td>
-          <td class="p-1.5 text-right font-mono font-bold">€ ${Number(t.cost || 0).toFixed(2).replace('.', ',')}</td>
+          <td class="p-1.5 font-medium">${formatTransactionDisplayDate(r)}</td>
+          <td class="p-1.5 font-bold">${r.carName}</td>
+          <td class="p-1.5 text-right font-mono">${(parseFloat(r.liters) || 0).toFixed(1)} L</td>
+          <td class="p-1.5 text-right font-mono">${(parseFloat(r.pricePerLiter) || 0).toFixed(3)} €</td>
+          <td class="p-1.5 text-right font-mono font-bold">€ ${(parseFloat(r.totalCost) || 0).toFixed(2).replace('.', ',')}</td>
         </tr>
       `).join('');
     }
+  }
+
+  const tfoot = document.getElementById('pdfRefuelsTableFoot');
+  if (tfoot) {
+    tfoot.innerHTML = `
+      <tr>
+        <td colspan="4" class="p-1.5">TOTALE RIFORNIMENTI MESE (${refuelsCount} ${refuelsWord})</td>
+        <td class="p-1.5 text-right font-mono">€ ${totalMonthRefuelsCost.toFixed(2).replace('.', ',')}</td>
+      </tr>
+    `;
   }
 
   // 3. Litri Totali Dinamici (Mese Corrente)
