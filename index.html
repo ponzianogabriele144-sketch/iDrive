@@ -281,11 +281,11 @@
 
           <div class="bg-[var(--bg-card)] border border-[var(--border-color)] p-3 rounded-2xl shadow-sm space-y-0.5">
             <div class="text-[10px] text-[var(--text-muted)] flex items-center justify-between">
-              <span>Litri Consumati</span>
-              <span class="text-cyan-400 text-sm">💧</span>
+              <span>Km Percorsi</span>
+              <span class="text-blue-500 text-sm">🛣️</span>
             </div>
-            <div id="kpiLitersPeriod" class="text-xl font-black text-cyan-400">0,0 L</div>
-            <div id="kpiKmTotal" class="text-[9px] text-[var(--text-muted)] font-mono">0 km nel periodo</div>
+            <div id="kpiKmTotal" class="text-xl font-black text-[var(--text-main)]">0 km</div>
+            <div id="kpiKmPeriodSub" class="text-[9px] text-emerald-500 font-semibold">Nel periodo selezionato</div>
           </div>
 
           <div onclick="openModalEditCar(activeCarIndex)" class="bg-[var(--bg-card)] border border-[var(--border-color)] hover:border-emerald-500/50 p-3 rounded-2xl shadow-sm space-y-0.5 cursor-pointer transition active:scale-95 group" title="Tocca per modificare il consumo L/100km">
@@ -307,7 +307,7 @@
           </div>
         </div>
 
-        <!-- Box Autonomia & Spesa Media Viaggio -->
+        <!-- Box Auto Attiva: Litri Rimasti (Cliccabile) & Costo Medio Viaggio -->
         <div class="bg-[var(--bg-card)] border border-[var(--border-color)] p-3.5 rounded-2xl shadow-sm space-y-2 text-xs">
           <div class="flex items-center justify-between">
             <span class="font-bold text-[var(--text-main)] flex items-center gap-1.5">
@@ -318,14 +318,24 @@
               ✏️ Modifica
             </button>
           </div>
-          <div class="grid grid-cols-2 gap-2 pt-1 border-t border-[var(--border-color)]">
-            <div>
-              <div class="text-[10px] text-[var(--text-muted)]">Autonomia Stimata con Pieno</div>
-              <div class="text-base font-bold text-emerald-500 font-mono">~ 860 km</div>
-            </div>
-            <div>
+          <div class="grid grid-cols-2 gap-2.5 pt-1.5 border-t border-[var(--border-color)]">
+            <!-- Litri Rimasti nel Serbatoio (Cliccabile per impostare/modificare) -->
+            <button type="button" onclick="openModalTankSetup()" class="text-left p-2 -m-1 rounded-xl hover:bg-cyan-500/10 active:scale-[0.98] transition group space-y-1" title="Tocca per impostare i litri del serbatoio">
+              <div class="text-[10px] text-cyan-400 font-bold flex items-center justify-between">
+                <span>💧 Litri</span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 group-hover:bg-cyan-500/25">✏️</span>
+              </div>
+              <div id="kpiTankRemaining" class="text-base font-black text-cyan-400 font-mono leading-tight">Imposta Litri</div>
+              <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                <div id="tankLevelBarFill" class="h-full bg-cyan-400 rounded-full transition-all duration-300" style="width: 0%"></div>
+              </div>
+              <div id="kpiTankSubLabel" class="text-[9px] text-[var(--text-muted)] truncate">Tocca per inserire il serbatoio</div>
+            </button>
+
+            <div class="p-1 flex flex-col justify-center">
               <div class="text-[10px] text-[var(--text-muted)]">Costo Medio per Viaggio</div>
-              <div id="labelAvgTripCost" class="text-base font-bold text-[var(--text-main)] font-mono">~ € 3,45</div>
+              <div id="labelAvgTripCost" class="text-base font-bold text-[var(--text-main)] font-mono mt-0.5">€ 0,00</div>
+              <div id="labelAvgTripSub" class="text-[9px] text-[var(--text-muted)] mt-0.5">Media tratte auto</div>
             </div>
           </div>
         </div>
@@ -2049,6 +2059,49 @@
     </div>
   </div>
 
-  <script src="./app.js?v=7"></script>
+  <!-- ==================== MODAL: IMPOSTAZIONE SERBATOIO & LITRI RIMASTI ==================== -->
+  <div id="modalTankSetup" onclick="closeModalTankSetup()" class="fixed inset-0 z-[9999] hidden bg-black flex justify-center items-center p-4" style="background-color:#000000 !important;">
+    <div onclick="event.stopPropagation()" class="bg-[#0e0e11] border border-zinc-800 text-white rounded-3xl max-w-xs w-full p-5 space-y-4 shadow-2xl text-xs">
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+        <div class="flex items-center gap-2">
+          <span class="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-base">💧</span>
+          <div>
+            <h3 id="tankModalTitle" class="font-black text-xs text-white">Serbatoio Auto</h3>
+            <p class="text-[10px] text-zinc-400">Calcolo preciso dei litri rimasti</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModalTankSetup()" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900">✕</button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-zinc-300 text-[10.5px] font-bold mb-1">Capacità Totale Serbatoio (Litri)</label>
+          <input type="number" step="0.5" min="5" max="200" id="tankInputCapacity" oninput="syncTankCurrentIfFirstSetup()" placeholder="es. 50" class="w-full bg-black border border-zinc-700 text-white rounded-xl px-3 py-2.5 font-mono font-bold text-sm focus:outline-none focus:border-cyan-400">
+          <p class="text-[9.5px] text-zinc-500 mt-1">Inserisci i litri totali del serbatoio della tua auto (es. 45, 50, 55 L).</p>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-zinc-300 text-[10.5px] font-bold">Litri Attualmente Presenti</label>
+            <button type="button" onclick="setTankCurrentToFull()" class="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[9.5px] font-bold active:scale-95 transition">
+              ⛽ Pieno 100%
+            </button>
+          </div>
+          <input type="number" step="0.1" min="0" max="200" id="tankInputCurrent" placeholder="es. 50.0" class="w-full bg-black border border-zinc-700 text-cyan-400 rounded-xl px-3 py-2.5 font-mono font-bold text-sm focus:outline-none focus:border-cyan-400">
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-[10px] text-cyan-200 leading-relaxed">
+          ⚡ <b>Algoritmo Automatico:</b> Ad ogni tratta registrata l'app calcola i litri esatti consumati (in base a km, durata, velocità media e consumo reale) e li scala dal serbatoio. Quando fai rifornimento i litri vengono aggiunti in automatico.
+        </div>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeModalTankSetup()" class="flex-1 py-2.5 rounded-xl bg-zinc-800 text-zinc-300 font-semibold text-xs">Annulla</button>
+        <button type="button" onclick="saveTankSetup()" class="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-black text-xs shadow active:scale-95 transition">Salva Litri</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=8"></script>
 </body>
 </html>

@@ -609,6 +609,185 @@ function renderDashboardPeriodModal() {
   }
 }
 
+// ==================== ALGORITMO SERBATOIO & LITRI RIMASTI AD ALTA PRECISIONE ====================
+function applyTripFuelDeduction(car, litersUsed) {
+  if (!car || !car.tankConfigured) return;
+  const cap = parseFloat(car.tankCapacity);
+  if (isNaN(cap) || cap <= 0) return;
+  const curr = (car.tankCurrentLiters !== undefined && !isNaN(parseFloat(car.tankCurrentLiters)))
+    ? parseFloat(car.tankCurrentLiters)
+    : cap;
+  const used = Math.max(0, parseFloat(litersUsed) || 0);
+  car.tankCurrentLiters = parseFloat(Math.max(0, curr - used).toFixed(2));
+}
+
+function applyRefuelTankAddition(car, litersAdded) {
+  if (!car || !car.tankConfigured) return;
+  const cap = parseFloat(car.tankCapacity);
+  if (isNaN(cap) || cap <= 0) return;
+  const curr = (car.tankCurrentLiters !== undefined && !isNaN(parseFloat(car.tankCurrentLiters)))
+    ? parseFloat(car.tankCurrentLiters)
+    : 0;
+  const added = Math.max(0, parseFloat(litersAdded) || 0);
+  car.tankCurrentLiters = parseFloat(Math.min(cap, curr + added).toFixed(2));
+}
+
+function revertTripFuelDeduction(car, trip) {
+  if (!car || !car.tankConfigured || !trip) return;
+  const cap = parseFloat(car.tankCapacity);
+  if (isNaN(cap) || cap <= 0) return;
+  const defaultCons = car.fuelType === 'Ibrida' ? 4.46 : (car.fuelType === 'Benzina' ? 6.58 : 5.62);
+  const baseCons = parseFloat(car.consumption) || defaultCons;
+  const litersToRestore = (trip.liters !== undefined && parseFloat(trip.liters) > 0)
+    ? parseFloat(trip.liters)
+    : ((parseFloat(trip.km) || 0) * (baseCons / 100));
+  const curr = (car.tankCurrentLiters !== undefined && !isNaN(parseFloat(car.tankCurrentLiters)))
+    ? parseFloat(car.tankCurrentLiters)
+    : 0;
+  car.tankCurrentLiters = parseFloat(Math.min(cap, curr + litersToRestore).toFixed(2));
+}
+
+function revertRefuelTankAddition(car, refuel) {
+  if (!car || !car.tankConfigured || !refuel) return;
+  const cap = parseFloat(car.tankCapacity);
+  if (isNaN(cap) || cap <= 0) return;
+  const litersToRemove = parseFloat(refuel.liters) || 0;
+  const curr = (car.tankCurrentLiters !== undefined && !isNaN(parseFloat(car.tankCurrentLiters)))
+    ? parseFloat(car.tankCurrentLiters)
+    : 0;
+  car.tankCurrentLiters = parseFloat(Math.max(0, curr - litersToRemove).toFixed(2));
+}
+
+function openModalTankSetup() {
+  const car = appCars[activeCarIndex];
+  const modal = document.getElementById('modalTankSetup');
+  const mainEl = document.getElementById('appMain');
+  if (!modal || !car) return;
+
+  const titleEl = document.getElementById('tankModalTitle');
+  if (titleEl) titleEl.innerText = `Serbatoio • ${car.name}`;
+
+  const capIn = document.getElementById('tankInputCapacity');
+  const curIn = document.getElementById('tankInputCurrent');
+
+  if (car.tankConfigured && car.tankCapacity > 0) {
+    if (capIn) capIn.value = Number(car.tankCapacity).toString();
+    if (curIn) curIn.value = Number(car.tankCurrentLiters !== undefined ? car.tankCurrentLiters : car.tankCapacity).toFixed(1);
+  } else {
+    if (capIn) capIn.value = '';
+    if (curIn) curIn.value = '';
+  }
+
+  modal.classList.remove('hidden');
+  if (mainEl) mainEl.classList.add('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = 'hidden';
+  }
+}
+
+function closeModalTankSetup() {
+  const modal = document.getElementById('modalTankSetup');
+  const mainEl = document.getElementById('appMain');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  if (mainEl) mainEl.classList.remove('invisible', 'pointer-events-none');
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.style.overflow = '';
+  }
+}
+
+function syncTankCurrentIfFirstSetup() {
+  const car = appCars[activeCarIndex];
+  if (!car || car.tankConfigured) return;
+  const capIn = document.getElementById('tankInputCapacity');
+  const curIn = document.getElementById('tankInputCurrent');
+  if (capIn && curIn) {
+    curIn.value = capIn.value;
+  }
+}
+
+function setTankCurrentToFull() {
+  const capIn = document.getElementById('tankInputCapacity');
+  const curIn = document.getElementById('tankInputCurrent');
+  if (capIn && curIn && capIn.value) {
+    curIn.value = capIn.value;
+  }
+}
+
+function saveTankSetup() {
+  const car = appCars[activeCarIndex];
+  if (!car) return;
+  const capVal = parseFloat(document.getElementById('tankInputCapacity')?.value);
+  let curVal = parseFloat(document.getElementById('tankInputCurrent')?.value);
+
+  if (isNaN(capVal) || capVal <= 0) {
+    alert("Inserisci i litri totali del serbatoio della tua auto (es. 50).");
+    return;
+  }
+  if (isNaN(curVal) || curVal < 0) {
+    curVal = capVal;
+  }
+  curVal = Math.min(capVal, curVal);
+
+  car.tankCapacity = parseFloat(capVal.toFixed(1));
+  car.tankCurrentLiters = parseFloat(curVal.toFixed(2));
+  car.tankConfigured = true;
+
+  saveCars();
+  closeModalTankSetup();
+  renderAll();
+
+  const banner = document.getElementById('iosNotificationBanner');
+  const msg = document.getElementById('notifBannerMessage');
+  if (banner && msg) {
+    msg.innerHTML = `💧 <b>Serbatoio Salvato (${car.name}):</b> <b>${car.tankCurrentLiters.toFixed(1).replace('.', ',')} L</b> su ${car.tankCapacity.toFixed(0)} L. Da ora ogni tratta scala i litri in automatico.`;
+    banner.classList.remove('hidden');
+    setTimeout(() => banner.classList.add('hidden'), 5000);
+  }
+}
+
+function renderTankStatusUI(car) {
+  const valEl = document.getElementById('kpiTankRemaining');
+  const subEl = document.getElementById('kpiTankSubLabel');
+  const barEl = document.getElementById('tankLevelBarFill');
+  if (!valEl || !car) return;
+
+  if (!car.tankConfigured || !(parseFloat(car.tankCapacity) > 0)) {
+    valEl.innerText = 'Imposta Litri';
+    valEl.className = 'text-sm font-black text-cyan-400 font-mono leading-tight';
+    if (subEl) subEl.innerText = 'Tocca per inserire serbatoio';
+    if (barEl) {
+      barEl.style.width = '0%';
+      barEl.className = 'h-full bg-cyan-400 rounded-full transition-all duration-300';
+    }
+    return;
+  }
+
+  const cap = parseFloat(car.tankCapacity);
+  const rem = Math.max(0, Math.min(cap, parseFloat(car.tankCurrentLiters !== undefined ? car.tankCurrentLiters : cap)));
+  const pct = Math.round((rem / cap) * 100);
+
+  let textCol = 'text-emerald-400';
+  let barCol = 'bg-emerald-400';
+  let statusNote = '';
+  if (pct <= 15) {
+    textCol = 'text-rose-400';
+    barCol = 'bg-rose-500';
+    statusNote = ' • ⚠️ Riserva';
+  } else if (pct <= 35) {
+    textCol = 'text-amber-400';
+    barCol = 'bg-amber-400';
+  }
+
+  valEl.innerText = `${rem.toFixed(1).replace('.', ',')} L`;
+  valEl.className = `text-base font-black ${textCol} font-mono leading-tight`;
+  if (subEl) subEl.innerText = `su ${cap.toFixed(0)} L (${pct}%)${statusNote}`;
+  if (barEl) {
+    barEl.style.width = `${pct}%`;
+    barEl.className = `h-full ${barCol} rounded-full transition-all duration-300`;
+  }
+}
+
 function loadCars() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -870,6 +1049,7 @@ if (typeof document !== 'undefined') {
     if (e.key === 'Escape') {
       closeQuickSettingsMenu();
       closeDashboardPeriodModal();
+      closeModalTankSetup();
     }
   });
 }
@@ -2428,24 +2608,20 @@ function renderAll() {
     kpiFuelSub.innerText = `${periodBounds.shortLabel} • ${periodRefuelCount} ${pieniWord}`;
   }
 
-  // KPI 2: Litri Consumati nel periodo scelto (+ km percorsi)
-  const kpiLitPeriod = document.getElementById('kpiLitersPeriod');
-  if (kpiLitPeriod) {
-    if (periodRefuelLiters > 0) {
-      kpiLitPeriod.innerText = periodRefuelLiters.toFixed(1).replace('.', ',') + ' L';
-    } else if (periodTripEstLiters > 0) {
-      kpiLitPeriod.innerText = '~' + periodTripEstLiters.toFixed(1).replace('.', ',') + ' L';
-    } else {
-      kpiLitPeriod.innerText = '0,0 L';
-    }
-  }
+  // KPI 2: Km Percorsi nel periodo scelto (Mese o Settimana)
   const kpiKm = document.getElementById('kpiKmTotal');
   if (kpiKm) {
-    const kmRounded = Math.round(periodKm).toLocaleString('it-IT');
-    kpiKm.innerText = (periodRefuelLiters === 0 && periodTripEstLiters > 0)
-      ? `Stima • ${kmRounded} km (${periodBounds.shortLabel})`
-      : `${kmRounded} km • ${periodBounds.shortLabel}`;
+    kpiKm.innerText = Math.round(periodKm).toLocaleString('it-IT') + ' km';
   }
+  const kpiKmSub = document.getElementById('kpiKmPeriodSub');
+  if (kpiKmSub) {
+    const tratteCount = periodTrips.length;
+    const tratteWord = tratteCount === 1 ? 'tratta' : 'tratte';
+    kpiKmSub.innerText = `${periodBounds.shortLabel} • ${tratteCount} ${tratteWord}`;
+  }
+
+  // Aggiorna Litri Rimasti nel Serbatoio (Auto Attiva)
+  renderTankStatusUI(car);
 
   // Aggiornamento Card "Spesa Mensile Rifornimenti" nella scheda Report/PDF
   const statRefSub = document.getElementById('statRefuelMonthSub');
@@ -3004,6 +3180,8 @@ function deleteRefuel(refuelId) {
   const car = appCars[activeCarIndex];
   if (!car) return;
   if (!confirm("Vuoi davvero eliminare questo rifornimento?")) return;
+  const targetRef = car.refuels.find((r, idx) => (r.id ? r.id === refuelId : String(idx) === String(refuelId)));
+  if (targetRef) revertRefuelTankAddition(car, targetRef);
   car.refuels = car.refuels.filter((r, idx) => (r.id ? r.id !== refuelId : String(idx) !== String(refuelId)));
   syncCarHistoryMonths(car);
   currentlyOpenSwipeCard = null;
@@ -3015,6 +3193,8 @@ function deleteTrip(tripId) {
   const car = appCars[activeCarIndex];
   if (!car) return;
   if (!confirm("Vuoi davvero eliminare questo viaggio?")) return;
+  const targetTrip = car.trips.find((t, idx) => (t.id ? t.id === tripId : String(idx) === String(tripId)));
+  if (targetTrip) revertTripFuelDeduction(car, targetTrip);
   car.trips = car.trips.filter((t, idx) => (t.id ? t.id !== tripId : String(idx) !== String(tripId)));
   currentlyOpenSwipeCard = null;
   saveCars();
@@ -3506,6 +3686,7 @@ async function triggerBtDisconnect(options = {}) {
   const tripTitle = options.overrideTitle || `Tratta Auto-Start (${car.btDevice})`;
 
   car.currentOdo += Math.round(doneKm);
+  applyTripFuelDeduction(car, dyn.litersUsed);
   car.trips.unshift({
     id: `trip_bt_${Date.now()}`,
     title: tripTitle,
@@ -4480,6 +4661,7 @@ function saveRefuelFromModal() {
   }
 
   car.currentOdo = Math.max(km, car.currentOdo);
+  applyRefuelTankAddition(car, l);
   car.refuels.unshift({
     id: 'ref_' + Date.now(),
     date: dateLabel,
@@ -4566,6 +4748,7 @@ function saveTripFromModal() {
   const dyn = calculateDynamicTripConsumption(car, km, dur, customConsVal);
 
   car.currentOdo += Math.round(km);
+  applyTripFuelDeduction(car, dyn.litersUsed);
   car.trips.unshift({
     id: 'trip_' + Date.now(),
     title,
@@ -4697,6 +4880,7 @@ function stopGpsLive() {
   const dateLabel = formatTransactionDisplayDate({ timestamp, isoDate, time: timeStr });
 
   car.currentOdo += Math.round(doneKm);
+  applyTripFuelDeduction(car, dyn.litersUsed);
   car.trips.unshift({
     id: 'trip_' + Date.now(),
     title: 'Percorso GPS Tracciato',
@@ -5171,8 +5355,9 @@ function saveExtractedTripToDatabase(extractedData) {
   // Calcolo consumo dinamico L/100km da Km e Tempo
   const dyn = calculateDynamicTripConsumption(car, kmNum, tempoNum);
 
-  // 1. Aggiornamento contachilometri totale dell'auto
+  // 1. Aggiornamento contachilometri totale dell'auto e scala litri serbatoio
   car.currentOdo = (car.currentOdo || 0) + Math.round(kmNum);
+  applyTripFuelDeduction(car, dyn.litersUsed);
 
   // 2. Inserimento del viaggio nella cronologia dell'auto con data, ora e L/100km dinamico
   if (!car.trips) car.trips = [];
@@ -5396,6 +5581,7 @@ function handleIncomingAutomationUrl(customQueryString = null) {
       const dateLabel = formatTransactionDisplayDate({ timestamp, isoDate, time: timeStr });
 
       car.currentOdo += Math.round(kmVal);
+      applyTripFuelDeduction(car, dyn.litersUsed);
       car.trips.unshift({
         id: `trip_auto_${Date.now()}`,
         title: titleParam || `Tratta Automatica (${car.name})`,
@@ -5678,6 +5864,7 @@ function confirmImportTrips() {
   let totKmAdded = 0;
   pendingImportedTrips.forEach(t => {
     totKmAdded += t.km;
+    applyTripFuelDeduction(car, t.liters);
     car.trips.unshift(t);
   });
 
