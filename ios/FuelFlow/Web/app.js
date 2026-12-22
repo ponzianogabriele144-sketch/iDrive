@@ -1057,7 +1057,40 @@ if (typeof document !== 'undefined') {
   });
 }
 
-// ==================== CALCOLO DINAMICO CONSUMO L/100KM (KM + TEMPO + PROFILO GUIDA) ====================
+// ==================== CALCOLO CONSUMO AD ALTA PRECISIONE (CURVA CONTINUA KM + TEMPO O FISSO REALE) ====================
+let tripCalcMode = 'smart'; // 'smart' (curva fisica continua ancorata al consumo reale) | 'exact' (L/100km fisso 1:1)
+
+function setTripCalcMode(mode) {
+  tripCalcMode = (mode === 'exact') ? 'exact' : 'smart';
+  const btnSmart = document.getElementById('btnTripCalcSmart');
+  const btnExact = document.getElementById('btnTripCalcExact');
+  if (btnSmart && btnExact) {
+    if (tripCalcMode === 'exact') {
+      btnExact.className = 'px-2 py-0.5 rounded-md text-[9px] font-bold bg-cyan-500 text-black transition';
+      btnSmart.className = 'px-2 py-0.5 rounded-md text-[9px] font-bold text-[var(--text-muted)] transition';
+    } else {
+      btnSmart.className = 'px-2 py-0.5 rounded-md text-[9px] font-bold bg-blue-500 text-white transition';
+      btnExact.className = 'px-2 py-0.5 rounded-md text-[9px] font-bold text-[var(--text-muted)] transition';
+    }
+  }
+  updateTripModalEstimates();
+}
+
+function interpolateSpeedFactor(speed, curvePoints) {
+  if (speed <= curvePoints[0][0]) return curvePoints[0][1];
+  const last = curvePoints[curvePoints.length - 1];
+  if (speed >= last[0]) return last[1];
+  for (let i = 0; i < curvePoints.length - 1; i++) {
+    const [s0, f0] = curvePoints[i];
+    const [s1, f1] = curvePoints[i + 1];
+    if (speed >= s0 && speed <= s1) {
+      const t = (speed - s0) / (s1 - s0);
+      return f0 + t * (f1 - f0);
+    }
+  }
+  return 1.0;
+}
+
 function getCarBaseFuelPrice(car) {
   if (car && Array.isArray(car.refuels) && car.refuels.length > 0 && parseFloat(car.refuels[0].pricePerLiter) > 0) {
     return parseFloat(car.refuels[0].pricePerLiter);
@@ -1071,67 +1104,68 @@ function getCarBaseFuelPrice(car) {
   return 1.759;
 }
 
-function calculateDynamicTripConsumption(car, kmInput, durationMinutesInput, customL100 = null) {
+function calculateDynamicTripConsumption(car, kmInput, durationMinutesInput, customL100 = null, forceExactMode = false) {
   const defaultCons = car && car.fuelType === 'Ibrida' ? 4.46 : (car && car.fuelType === 'Benzina' ? 6.58 : 5.62);
   const baseCons = (car && parseFloat(car.consumption) > 0) ? parseFloat(car.consumption) : defaultCons;
   const km = Math.max(0, parseFloat(kmInput) || 0);
-  const durationMinutes = Math.max(1, parseFloat(durationMinutesInput) || 30);
-  const hours = durationMinutes / 60;
-  const avgSpeed = km > 0 && hours > 0 ? (km / hours) : 50;
+  const rawDur = parseFloat(durationMinutesInput);
+  const hasValidDur = !isNaN(rawDur) && rawDur > 0;
+  const durationMinutes = hasValidDur ? rawDur : 30;
+  const avgSpeedExact = (km > 0 && hasValidDur) ? (km / (durationMinutes / 60)) : 50;
   const isHybrid = Boolean(car && car.fuelType === 'Ibrida');
   const isPetrol = Boolean(car && car.fuelType === 'Benzina');
 
-  let factor = 1.0;
+  // Curve continue ancorate esattamente a 1.00x sul percorso misto reale (~50 km/h) senza salti bruschi
+  const hybridCurve = [
+    [10, 1.02], [25, 0.92], [45, 0.96], [55, 1.00], [75, 0.94],
+    [95, 1.00], [115, 1.09], [130, 1.18], [150, 1.28]
+  ];
+  const petrolCurve = [
+    [10, 1.24], [20, 1.15], [32, 1.07], [46, 1.00], [56, 1.00],
+    [75, 0.92], [90, 0.93], [110, 1.02], [130, 1.14], [150, 1.26]
+  ];
+  const dieselCurve = [
+    [10, 1.21], [20, 1.13], [32, 1.06], [46, 1.00], [56, 1.00],
+    [75, 0.90], [90, 0.91], [110, 1.00], [130, 1.11], [150, 1.22]
+  ];
+
   let profileLabel = 'Misto';
+  if (avgSpeedExact < 22) profileLabel = 'Traffico Urbano';
+  else if (avgSpeedExact < 38) profileLabel = 'Urbano';
+  else if (avgSpeedExact < 58) profileLabel = 'Misto';
+  else if (avgSpeedExact <= 92) profileLabel = 'Extraurbano Ottimale';
+  else if (avgSpeedExact <= 112) profileLabel = 'Superstrada';
+  else profileLabel = 'Autostrada';
 
-  if (avgSpeed < 22) {
-    // Traffico urbano intenso / code / semafori
-    factor = isHybrid ? 1.08 : 1.32;
-    profileLabel = 'Traffico Urbano';
-  } else if (avgSpeed < 38) {
-    // Urbano scorrevole
-    factor = isHybrid ? 0.96 : 1.18;
-    profileLabel = 'Urbano';
-  } else if (avgSpeed < 56) {
-    // Misto urbano / tangenziale
-    factor = isHybrid ? 0.98 : 1.02;
-    profileLabel = 'Misto';
-  } else if (avgSpeed <= 92) {
-    // Extraurbano scorrevole (massimo rendimento termico)
-    factor = isHybrid ? 0.91 : 0.86;
-    profileLabel = 'Extraurbano Ottimale';
-  } else if (avgSpeed <= 112) {
-    // Superstrada / Veloce
-    factor = isHybrid ? 1.06 : 1.02;
-    profileLabel = 'Extraurbano Veloce';
-  } else {
-    // Autostrada (>112 km/h, resistenza aerodinamica v^2)
-    factor = isHybrid ? 1.22 : (isPetrol ? 1.19 : 1.15);
-    if (avgSpeed > 128) factor += 0.08;
-    profileLabel = 'Autostrada';
-  }
-
-  // Penalità motore freddo per micro-tragitti (< 4.5 km)
-  if (km > 0 && km < 4.5) {
-    factor *= 1.10;
+  let factor = 1.0;
+  if (km > 0 && hasValidDur && !forceExactMode) {
+    const curve = isHybrid ? hybridCurve : (isPetrol ? petrolCurve : dieselCurve);
+    factor = interpolateSpeedFactor(avgSpeedExact, curve);
+    // Correzione graduale e lineare per motore freddo su micro-tratte (< 5 km: da +6% a 0%, senza gradini)
+    if (km < 5.0) {
+      factor *= (1 + ((5.0 - km) / 5.0) * 0.06);
+    }
+  } else if (forceExactMode) {
+    profileLabel = 'Consumo Reale';
   }
 
   let consumptionL100 = parseFloat((baseCons * factor).toFixed(2));
   const parsedCustom = parseFloat(customL100);
   if (!isNaN(parsedCustom) && parsedCustom > 0) {
     consumptionL100 = parseFloat(parsedCustom.toFixed(2));
-    profileLabel = 'Personalizzato';
+    profileLabel = 'Manuale Esatto';
   }
 
   const deltaPct = Math.round(((consumptionL100 / baseCons) - 1) * 100);
-  const litersUsed = parseFloat((km * (consumptionL100 / 100)).toFixed(2));
+  const exactLiters = km * (consumptionL100 / 100);
+  const litersUsed = parseFloat(exactLiters.toFixed(2));
   const fuelPrice = getCarBaseFuelPrice(car);
-  const cost = parseFloat((litersUsed * fuelPrice).toFixed(2));
+  const cost = parseFloat((exactLiters * fuelPrice).toFixed(2));
 
   return {
     consumptionL100,
     baseCons,
-    avgSpeed: Math.max(5, Math.round(avgSpeed)),
+    avgSpeed: km > 0 && hasValidDur ? Math.max(1, Math.round(avgSpeedExact)) : 0,
     profileLabel,
     deltaPct,
     litersUsed,
@@ -2512,17 +2546,252 @@ const CAR_PALETTE = [
   { bg: 'bg-orange-500', hex: '#f97316', text: 'text-orange-400' }
 ];
 
+// ==================== MOTORE REPORT MULTI-PERIODO (GIORNALIERO / SETTIMANALE / MENSILE / ANNUALE / TOTALE) ====================
+let reportConfig = {
+  mode: 'monthly', // 'daily' | 'weekly' | 'monthly' | 'yearly' | 'total'
+  refDateIso: getSystemDateKey(new Date())
+};
+
+function getReportPeriodBounds() {
+  const ref = parseLocalIsoDate(reportConfig.refDateIso);
+  const today = new Date();
+  const todayLocal = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const mode = reportConfig.mode || 'monthly';
+
+  if (mode === 'daily') {
+    const iso = getSystemDateKey(ref);
+    const label = `${ref.getDate()} ${IT_MONTH_NAMES[ref.getMonth()]} ${ref.getFullYear()}`;
+    return {
+      mode: 'daily',
+      modeName: 'Giornaliero',
+      docTitle: 'RESOCONTO GIORNALIERO CARBURANTE',
+      startIso: iso,
+      endIso: iso,
+      label,
+      daysSpan: 1
+    };
+  }
+
+  if (mode === 'weekly') {
+    const mon = getMondayOfWeek(ref);
+    const sun = addDaysLocal(mon, 6);
+    const startIso = getSystemDateKey(mon);
+    const endIso = getSystemDateKey(sun);
+    let daysSpan = 7;
+    if (todayLocal >= mon && todayLocal <= sun) {
+      daysSpan = Math.max(1, Math.floor((todayLocal - mon) / 86400000) + 1);
+    }
+    return {
+      mode: 'weekly',
+      modeName: 'Settimanale',
+      docTitle: 'RESOCONTO SETTIMANALE CARBURANTE',
+      startIso,
+      endIso,
+      label: formatWeekRangeLabel(mon, sun, false),
+      daysSpan
+    };
+  }
+
+  if (mode === 'yearly') {
+    const y = ref.getFullYear();
+    const startDate = new Date(y, 0, 1);
+    const endDate = new Date(y, 11, 31);
+    const isLeap = (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+    let daysSpan = isLeap ? 366 : 365;
+    if (y === todayLocal.getFullYear()) {
+      daysSpan = Math.max(1, Math.floor((todayLocal - startDate) / 86400000) + 1);
+    }
+    return {
+      mode: 'yearly',
+      modeName: 'Annuale',
+      docTitle: 'RESOCONTO ANNUALE CARBURANTE',
+      startIso: getSystemDateKey(startDate),
+      endIso: getSystemDateKey(endDate),
+      label: `Anno ${y}`,
+      daysSpan
+    };
+  }
+
+  if (mode === 'total') {
+    // Calcola arco giorni dalla prima transazione registrata fino a oggi
+    let earliestTs = todayLocal.getTime();
+    appCars.forEach(c => {
+      (c.refuels || []).forEach(r => {
+        normalizeTransactionDate(r);
+        if (r.timestamp && r.timestamp < earliestTs) earliestTs = r.timestamp;
+      });
+      (c.trips || []).forEach(t => {
+        normalizeTransactionDate(t);
+        if (t.timestamp && t.timestamp < earliestTs) earliestTs = t.timestamp;
+      });
+    });
+    const daysSpan = Math.max(1, Math.floor((todayLocal.getTime() - earliestTs) / 86400000) + 1);
+    return {
+      mode: 'total',
+      modeName: 'Totale',
+      docTitle: 'RESOCONTO TOTALE STORICO CARBURANTE',
+      startIso: '0000-01-01',
+      endIso: '9999-12-31',
+      label: 'Storico Completo',
+      daysSpan
+    };
+  }
+
+  // Default: 'monthly'
+  const y = ref.getFullYear();
+  const m = ref.getMonth();
+  const startDate = new Date(y, m, 1);
+  const endDate = new Date(y, m + 1, 0);
+  let daysSpan = endDate.getDate();
+  if (y === todayLocal.getFullYear() && m === todayLocal.getMonth()) {
+    daysSpan = Math.max(1, todayLocal.getDate());
+  }
+  return {
+    mode: 'monthly',
+    modeName: 'Mensile',
+    docTitle: 'RESOCONTO MENSILE CARBURANTE',
+    startIso: getSystemDateKey(startDate),
+    endIso: getSystemDateKey(endDate),
+    label: `${IT_MONTH_NAMES[m]} ${y}`,
+    daysSpan
+  };
+}
+
+function isTransactionInReportPeriod(item) {
+  const b = getReportPeriodBounds();
+  if (b.mode === 'total') return Boolean(item);
+  return isTransactionInIsoRange(item, b.startIso, b.endIso);
+}
+
+function setReportPeriodMode(mode) {
+  const allowed = ['daily', 'weekly', 'monthly', 'yearly', 'total'];
+  reportConfig.mode = allowed.includes(mode) ? mode : 'monthly';
+  renderReportTabUI();
+  renderPdfReport();
+}
+
+function stepReportPeriod(delta) {
+  if (reportConfig.mode === 'total') return;
+  const ref = parseLocalIsoDate(reportConfig.refDateIso);
+  let nextDate = ref;
+  if (reportConfig.mode === 'daily') {
+    nextDate = addDaysLocal(ref, delta);
+  } else if (reportConfig.mode === 'weekly') {
+    nextDate = addDaysLocal(ref, delta * 7);
+  } else if (reportConfig.mode === 'monthly') {
+    nextDate = new Date(ref.getFullYear(), ref.getMonth() + delta, 1);
+  } else if (reportConfig.mode === 'yearly') {
+    nextDate = new Date(ref.getFullYear() + delta, ref.getMonth(), 1);
+  }
+  reportConfig.refDateIso = getSystemDateKey(nextDate);
+  renderReportTabUI();
+  renderPdfReport();
+}
+
+function resetReportPeriodToToday() {
+  reportConfig.refDateIso = getSystemDateKey(new Date());
+  renderReportTabUI();
+  renderPdfReport();
+}
+
+function renderReportTabUI() {
+  const car = appCars[activeCarIndex] || { refuels: [], trips: [] };
+  const b = getReportPeriodBounds();
+  const modes = ['daily', 'weekly', 'monthly', 'yearly', 'total'];
+
+  // Aggiorna stato pulsanti sia nella tab Report sia nel modale PDF
+  modes.forEach(m => {
+    const isSel = (m === b.mode);
+    const tabBtn = document.getElementById('btnReportMode-' + m);
+    if (tabBtn) {
+      tabBtn.className = isSel
+        ? 'py-2 px-1 rounded-xl text-[10px] font-black bg-amber-500 text-black border border-amber-400 shadow-sm transition active:scale-95 truncate'
+        : 'py-2 px-1 rounded-xl text-[10px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] hover:text-[var(--text-main)] border border-[var(--border-color)] transition active:scale-95 truncate';
+    }
+    const pdfBtn = document.getElementById('btnPdfMode-' + m);
+    if (pdfBtn) {
+      pdfBtn.className = isSel
+        ? 'py-1.5 px-1 rounded-lg text-[9.5px] font-black bg-amber-500 text-black border border-amber-400 transition active:scale-95'
+        : 'py-1.5 px-1 rounded-lg text-[9.5px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 transition active:scale-95';
+    }
+  });
+
+  // Mostra/nascondi navigatore ◀ ▶ in modalità Totale
+  const navRow = document.getElementById('reportPeriodNavRow');
+  if (navRow) navRow.classList.toggle('hidden', b.mode === 'total');
+  const pdfNavRow = document.getElementById('pdfPeriodNavRow');
+  if (pdfNavRow) pdfNavRow.classList.toggle('hidden', b.mode === 'total');
+
+  const lbl = document.getElementById('reportActivePeriodLabel');
+  if (lbl) lbl.innerText = b.label;
+  const sub = document.getElementById('reportActivePeriodSub');
+  if (sub) sub.innerText = `Report ${b.modeName}`;
+  const pdfNavLbl = document.getElementById('pdfNavPeriodLabel');
+  if (pdfNavLbl) pdfNavLbl.innerText = `${b.modeName} • ${b.label}`;
+
+  const boxTitle = document.getElementById('reportBoxPdfTitle');
+  if (boxTitle) boxTitle.innerText = `Documento Report ${b.modeName} (${b.label})`;
+  const btnGen = document.getElementById('btnGeneratePdfLabel');
+  if (btnGen) btnGen.innerText = `Genera & Visualizza PDF (${b.modeName})`;
+
+  // Calcoli nel periodo scelto (Solo rifornimenti per euro spesi e litri)
+  const carRefuels = (car.refuels || []).filter(r => isTransactionInReportPeriod(r));
+  const carFuelCost = carRefuels.reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0);
+  const carRefuelLiters = carRefuels.reduce((a, r) => a + (parseFloat(r.liters) || 0), 0);
+
+  const carTrips = (car.trips || []).filter(t => isTransactionInReportPeriod(t));
+  const carKm = carTrips.reduce((a, t) => a + (parseFloat(t.km) || 0), 0);
+  const carHours = carTrips.reduce((a, t) => a + (parseFloat(t.durationMinutes) || 0), 0) / 60;
+
+  const garageFuelCost = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0), 0);
+  const garageRefuelCount = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).length, 0);
+  const garageLiters = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).reduce((a, r) => a + (parseFloat(r.liters) || 0), 0), 0);
+
+  const refTitle = document.getElementById('statRefuelPeriodTitle');
+  if (refTitle) refTitle.innerText = `Spesa Rifornimenti (${b.modeName})`;
+  const statRefSub = document.getElementById('statRefuelMonthSub');
+  if (statRefSub) statRefSub.innerText = `Somma esatta dei pieni • ${b.label}`;
+  const statRefTotCar = document.getElementById('statRefuelMonthTotalCar');
+  if (statRefTotCar) statRefTotCar.innerText = '€ ' + carFuelCost.toFixed(2).replace('.', ',');
+  const statRefCntCar = document.getElementById('statRefuelMonthCountCar');
+  if (statRefCntCar) statRefCntCar.innerText = `${carRefuels.length} ${carRefuels.length === 1 ? 'pieno' : 'pieni'}`;
+  const statRefTotGar = document.getElementById('statRefuelMonthTotalGarage');
+  if (statRefTotGar) statRefTotGar.innerText = '€ ' + garageFuelCost.toFixed(2).replace('.', ',');
+  const statRefCntGar = document.getElementById('statRefuelMonthCountGarage');
+  if (statRefCntGar) statRefCntGar.innerText = `${garageRefuelCount} ${garageRefuelCount === 1 ? 'pieno' : 'pieni'}`;
+
+  const litBadge = document.getElementById('statLitersPeriodBadge');
+  if (litBadge) litBadge.innerText = b.modeName;
+  const litSub = document.getElementById('statLitersPeriodSub');
+  if (litSub) litSub.innerText = `Riepilogo • ${b.label}`;
+  const volLbl = document.getElementById('statVolumetricPeriodLabel');
+  if (volLbl) volLbl.innerText = b.label;
+
+  const dailyLiters = carRefuelLiters > 0 ? (carRefuelLiters / Math.max(1, b.daysSpan)).toFixed(1).replace('.', ',') + ' L/gg' : '0,0 L/gg';
+  const statDaily = document.getElementById('statLitersDaily');
+  const stat24h = document.getElementById('statLiters24h');
+  const statMonthly = document.getElementById('statLitersMonthly');
+  const statTotGarage = document.getElementById('statTotalGarageLiters');
+
+  if (statDaily) statDaily.innerText = dailyLiters;
+  if (stat24h) stat24h.innerText = `${Math.round(carKm).toLocaleString('it-IT')} km • ${carHours.toFixed(1).replace('.', ',')} h`;
+  if (statMonthly) statMonthly.innerText = carRefuelLiters.toFixed(1).replace('.', ',') + ' L';
+  if (statTotGarage) statTotGarage.innerText = garageLiters.toFixed(1).replace('.', ',') + ' L';
+
+  renderVolumetricDistribution();
+}
+
 function renderVolumetricDistribution() {
   const barContainer = document.getElementById('volumetricDistributionBar');
   const legendContainer = document.getElementById('volumetricDistributionLegend');
   if (!barContainer || !legendContainer) return;
 
-  const now = new Date();
-  const totalGarageLiters = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0), 0);
+  const b = getReportPeriodBounds();
+  const totalGarageLiters = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0), 0);
 
   if (totalGarageLiters === 0) {
     barContainer.innerHTML = '<div class="w-full h-full bg-zinc-800"></div>';
-    legendContainer.innerHTML = '<span class="text-zinc-500 italic">Nessun rifornimento registrato nel mese corrente.</span>';
+    legendContainer.innerHTML = `<span class="text-zinc-500 italic">Nessun rifornimento registrato in ${b.label}.</span>`;
     return;
   }
 
@@ -2530,7 +2799,7 @@ function renderVolumetricDistribution() {
   let legendHtml = '';
 
   appCars.forEach((c, idx) => {
-    const cLiters = (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
+    const cLiters = (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
     const pct = totalGarageLiters > 0 ? ((cLiters / totalGarageLiters) * 100) : 0;
     const color = CAR_PALETTE[idx % CAR_PALETTE.length];
 
@@ -2626,18 +2895,6 @@ function renderAll() {
   // Aggiorna Litri Rimasti nel Serbatoio (Auto Attiva)
   renderTankStatusUI(car);
 
-  // Aggiornamento Card "Spesa Mensile Rifornimenti" nella scheda Report/PDF
-  const statRefSub = document.getElementById('statRefuelMonthSub');
-  if (statRefSub) statRefSub.innerText = `Somma esatta dei pieni di ${IT_MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
-  const statRefTotCar = document.getElementById('statRefuelMonthTotalCar');
-  if (statRefTotCar) statRefTotCar.innerText = '€ ' + currentMonthFuel.toFixed(2).replace('.', ',');
-  const statRefCntCar = document.getElementById('statRefuelMonthCountCar');
-  if (statRefCntCar) statRefCntCar.innerText = `${currentMonthRefuelCountCar} ${currentMonthRefuelCountCar === 1 ? 'pieno' : 'pieni'}`;
-  const statRefTotGar = document.getElementById('statRefuelMonthTotalGarage');
-  if (statRefTotGar) statRefTotGar.innerText = '€ ' + currentMonthFuelGarage.toFixed(2).replace('.', ',');
-  const statRefCntGar = document.getElementById('statRefuelMonthCountGarage');
-  if (statRefCntGar) statRefCntGar.innerText = `${currentMonthRefuelCountGarage} ${currentMonthRefuelCountGarage === 1 ? 'pieno' : 'pieni'}`;
-
   // KPI 3: Consumo Reale
   const eff = userCons.toFixed(2) + ' L/100km';
   const secEff = (100 / userCons).toFixed(1) + ' km/l';
@@ -2665,21 +2922,8 @@ function renderAll() {
     }
   }
 
-  // Aggiornamento Sezione Litri nel Resoconto (Mese Corrente)
-  const daysElapsedInMonth = Math.max(1, now.getDate());
-  const dailyLiters = currentMonthRefuels.length > 0 ? (currentMonthLitersCar / daysElapsedInMonth).toFixed(1) + ' L/gg' : '0.0 L/gg';
-  const statDaily = document.getElementById('statLitersDaily');
-  const stat24h = document.getElementById('statLiters24h');
-  const statMonthly = document.getElementById('statLitersMonthly');
-  const statTotGarage = document.getElementById('statTotalGarageLiters');
-  
-  if (statDaily) statDaily.innerText = dailyLiters;
-  if (stat24h) stat24h.innerText = car.refuels.length > 0 ? (parseFloat(car.refuels[0].liters) || 0).toFixed(1) + ' L' : '0.0 L';
-  if (statMonthly) statMonthly.innerText = currentMonthLitersCar.toFixed(1) + ' L';
-  if (statTotGarage) statTotGarage.innerText = currentMonthLitersGarage.toFixed(1) + ' L';
-
-  // Ripartizione volumetrica dinamica per auto del garage
-  renderVolumetricDistribution();
+  // Aggiornamento Report Multi-Periodo (Giornaliero / Settimanale / Mensile / Annuale / Totale)
+  renderReportTabUI();
 
   const avgCost = car.trips.length > 0 ? (car.trips.reduce((acc, t) => acc + (t.cost || 0), 0) / car.trips.length) : 0;
   const avgCostLabel = document.getElementById('labelAvgTripCost');
@@ -4155,6 +4399,8 @@ function switchTab(tab) {
     renderParking(car);
   } else if (tab === 'calendar') {
     renderCalendar();
+  } else if (tab === 'stats') {
+    renderReportTabUI();
   }
 }
 
@@ -4718,66 +4964,94 @@ function calcRefuelModalTotal() {
   document.getElementById('refuelInputTotal').value = (l * p).toFixed(2);
 }
 
-// ==================== RENDERING REPORT PDF DINAMICO ====================
+// ==================== RENDERING REPORT PDF DINAMICO (MULTI-PERIODO) ====================
 function renderPdfReport() {
   const now = new Date();
-  const monthName = IT_MONTH_NAMES[now.getMonth()];
-  const yearNum = now.getFullYear();
   const timeStr = getSystemTimeKey(now);
+  const b = getReportPeriodBounds();
 
-  // Intestazione date reali
+  // Intestazioni dinamiche del PDF
   const genLabel = document.getElementById('pdfGeneratedDateLabel');
-  if (genLabel) genLabel.innerText = `Generato: ${now.getDate()} ${monthName} ${yearNum}, ore ${timeStr}`;
+  if (genLabel) genLabel.innerText = `Generato: ${now.getDate()} ${IT_MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}, ore ${timeStr}`;
+  const docTitle = document.getElementById('pdfDocMainTitle');
+  if (docTitle) docTitle.innerText = b.docTitle;
   const hdrMonth = document.getElementById('pdfHeaderMonthBadge');
-  if (hdrMonth) hdrMonth.innerText = `${monthName} ${yearNum}`;
+  if (hdrMonth) hdrMonth.innerText = b.label;
   const litMonth = document.getElementById('pdfLitersMonthLabel');
-  if (litMonth) litMonth.innerText = `${monthName} ${yearNum}`;
+  if (litMonth) litMonth.innerText = `${b.modeName} • ${b.label}`;
+  const totalBoxTitle = document.getElementById('pdfTotalBoxTitle');
+  if (totalBoxTitle) totalBoxTitle.innerText = `Totale Spesa Rifornimenti (${b.modeName})`;
+  const tblTitle = document.getElementById('pdfTableHeaderTitle');
+  if (tblTitle) tblTitle.innerText = `ELENCO RIFORNIMENTI — ${b.label.toUpperCase()} (SOMMA PIENI):`;
+  const carsCnt = document.getElementById('pdfCarsCountBadge');
+  if (carsCnt) carsCnt.innerText = `${appCars.length} ${appCars.length === 1 ? 'Auto' : 'Auto'}`;
 
-  // 1. Spese per auto nella legenda del PDF (SOLO somma rifornimenti del mese corrente per tutto il garage)
+  // 1. Spese per auto nella legenda del PDF (SOLO somma rifornimenti del periodo scelto)
   const legendCont = document.getElementById('pdfLegendCarsContainer');
   if (legendCont) {
     let legHtml = '';
     appCars.forEach((c, idx) => {
       const color = CAR_PALETTE[idx % CAR_PALETTE.length];
-      const carMonthRefuels = (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now));
-      const fuelCost = carMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
+      const carPeriodRefuels = (c.refuels || []).filter(r => isTransactionInReportPeriod(r));
+      const fuelCost = carPeriodRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
       legHtml += `
         <div class="flex items-center gap-1">
           <span class="w-2 h-2 rounded-sm ${color.bg} inline-block"></span>
           <span>${c.name}:</span>
           <span class="font-bold text-zinc-900">€ ${fuelCost.toFixed(2).replace('.', ',')}</span>
-          <span class="text-zinc-500">(${carMonthRefuels.length})</span>
+          <span class="text-zinc-500">(${carPeriodRefuels.length})</span>
         </div>
       `;
     });
     legendCont.innerHTML = legHtml;
   }
 
-  // 2. Raccolta di tutti i rifornimenti del mese corrente e calcolo SOMMA ESATTA
-  const allMonthRefuels = [];
+  // 2. Raccolta di tutti i rifornimenti e tratte del periodo scelto
+  const allPeriodRefuels = [];
+  let totalPeriodKm = 0;
+  let totalPeriodMinutes = 0;
+
   appCars.forEach(c => {
     (c.refuels || [])
-      .filter(r => isTransactionInCurrentMonth(r, now))
-      .forEach(r => allMonthRefuels.push({ ...r, carName: c.name }));
+      .filter(r => isTransactionInReportPeriod(r))
+      .forEach(r => allPeriodRefuels.push({ ...r, carName: c.name }));
+    (c.trips || [])
+      .filter(t => isTransactionInReportPeriod(t))
+      .forEach(t => {
+        totalPeriodKm += parseFloat(t.km) || 0;
+        totalPeriodMinutes += parseFloat(t.durationMinutes) || 0;
+      });
   });
-  allMonthRefuels.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  allPeriodRefuels.sort((a, bItem) => (bItem.timestamp || 0) - (a.timestamp || 0));
 
-  const totalMonthRefuelsCost = allMonthRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
-  const refuelsCount = allMonthRefuels.length;
+  const totalPeriodRefuelsCost = allPeriodRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
+  const totalPeriodLiters = allPeriodRefuels.reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
+  const refuelsCount = allPeriodRefuels.length;
   const refuelsWord = refuelsCount === 1 ? 'rifornimento' : 'rifornimenti';
+  const totalPeriodHours = totalPeriodMinutes / 60;
 
   const pdfTotalAmountEl = document.getElementById('pdfTotalRefuelsMonthAmount');
-  if (pdfTotalAmountEl) pdfTotalAmountEl.innerText = '€ ' + totalMonthRefuelsCost.toFixed(2).replace('.', ',');
+  if (pdfTotalAmountEl) pdfTotalAmountEl.innerText = '€ ' + totalPeriodRefuelsCost.toFixed(2).replace('.', ',');
   const pdfCountSummaryEl = document.getElementById('pdfRefuelsCountSummary');
-  if (pdfCountSummaryEl) pdfCountSummaryEl.innerText = `${refuelsCount} ${refuelsWord} effettuati a ${monthName} ${yearNum}`;
+  if (pdfCountSummaryEl) pdfCountSummaryEl.innerText = `${refuelsCount} ${refuelsWord} • ${b.label}`;
 
-  // Tabella Rifornimenti del Mese nel PDF (invece della somma delle piccole tratte)
+  // 4 KPI Sintetici nel PDF
+  const pdfKpiCnt = document.getElementById('pdfKpiCount');
+  if (pdfKpiCnt) pdfKpiCnt.innerText = String(refuelsCount);
+  const pdfKpiLit = document.getElementById('pdfKpiLiters');
+  if (pdfKpiLit) pdfKpiLit.innerText = totalPeriodLiters.toFixed(1).replace('.', ',') + ' L';
+  const pdfKpiKm = document.getElementById('pdfKpiKm');
+  if (pdfKpiKm) pdfKpiKm.innerText = Math.round(totalPeriodKm).toLocaleString('it-IT') + ' km';
+  const pdfKpiHrs = document.getElementById('pdfKpiHours');
+  if (pdfKpiHrs) pdfKpiHrs.innerText = totalPeriodHours.toFixed(1).replace('.', ',') + ' h';
+
+  // Tabella Rifornimenti del Periodo nel PDF
   const tbody = document.getElementById('pdfTripsTableBody');
   if (tbody) {
-    if (allMonthRefuels.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun rifornimento registrato a ${monthName} ${yearNum}.</td></tr>`;
+    if (allPeriodRefuels.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun rifornimento registrato in ${b.label}.</td></tr>`;
     } else {
-      tbody.innerHTML = allMonthRefuels.map(r => `
+      tbody.innerHTML = allPeriodRefuels.map(r => `
         <tr>
           <td class="p-1.5 font-medium">${formatTransactionDisplayDate(r)}</td>
           <td class="p-1.5 font-bold">${r.carName}</td>
@@ -4793,24 +5067,22 @@ function renderPdfReport() {
   if (tfoot) {
     tfoot.innerHTML = `
       <tr>
-        <td colspan="4" class="p-1.5">TOTALE RIFORNIMENTI MESE (${refuelsCount} ${refuelsWord})</td>
-        <td class="p-1.5 text-right font-mono">€ ${totalMonthRefuelsCost.toFixed(2).replace('.', ',')}</td>
+        <td colspan="4" class="p-1.5">TOTALE RIFORNIMENTI (${refuelsCount} ${refuelsWord})</td>
+        <td class="p-1.5 text-right font-mono">€ ${totalPeriodRefuelsCost.toFixed(2).replace('.', ',')}</td>
       </tr>
     `;
   }
 
-  // 3. Litri Totali Dinamici (Mese Corrente)
-  const totalLitersGarage = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInCurrentMonth(r, now)).reduce((a, r) => a + (parseFloat(r.liters) || 0), 0), 0);
+  // 3. Statistiche Litri nel Periodo
+  const avgPerRefuel = refuelsCount > 0 ? (totalPeriodLiters / refuelsCount) : 0;
+  const avgPerDay = totalPeriodLiters / Math.max(1, b.daysSpan);
   const pdf24h = document.getElementById('pdfLiters24h');
   const pdfDaily = document.getElementById('pdfLitersDaily');
   const pdfMonthly = document.getElementById('pdfLitersMonthly');
 
-  const currCar = appCars[activeCarIndex];
-  const daysElapsed = Math.max(1, now.getDate());
-
-  if (pdf24h) pdf24h.innerText = currCar.refuels.length > 0 ? (parseFloat(currCar.refuels[0].liters) || 0).toFixed(1) + ' L' : '0.0 L';
-  if (pdfDaily) pdfDaily.innerText = (totalLitersGarage / daysElapsed).toFixed(1) + ' L / gg';
-  if (pdfMonthly) pdfMonthly.innerText = totalLitersGarage.toFixed(1) + ' L';
+  if (pdf24h) pdf24h.innerText = avgPerRefuel.toFixed(1).replace('.', ',') + ' L';
+  if (pdfDaily) pdfDaily.innerText = avgPerDay.toFixed(1).replace('.', ',') + ' L / gg';
+  if (pdfMonthly) pdfMonthly.innerText = totalPeriodLiters.toFixed(1).replace('.', ',') + ' L';
 
   // 4. Stato Polizze
   const pdfIns = document.getElementById('pdfInsuranceStatusText');
@@ -5079,25 +5351,29 @@ function saveRefuelFromModal() {
 function updateTripModalEstimates() {
   const car = appCars[activeCarIndex] || {};
   const km = parseFloat(document.getElementById('tripInputKm')?.value) || 0;
-  const dur = parseFloat(document.getElementById('tripInputDuration')?.value) || 30;
+  const durRaw = parseFloat(document.getElementById('tripInputDuration')?.value);
   const customConsVal = document.getElementById('tripInputCustomCons')?.value;
 
-  const dyn = calculateDynamicTripConsumption(car, km, dur, customConsVal);
+  const dyn = calculateDynamicTripConsumption(car, km, durRaw, customConsVal, tripCalcMode === 'exact');
 
   const profileEl = document.getElementById('tripModalDynamicProfile');
   if (profileEl) {
-    profileEl.innerText = `${dyn.profileLabel} (~${dyn.avgSpeed} km/h)`;
+    profileEl.innerText = dyn.avgSpeed > 0
+      ? `${dyn.profileLabel} (~${dyn.avgSpeed} km/h)`
+      : `${dyn.profileLabel}`;
   }
 
   const dynL100El = document.getElementById('tripModalDynamicL100');
   if (dynL100El) {
-    const sign = dyn.deltaPct > 0 ? `+${dyn.deltaPct}%` : `${dyn.deltaPct}%`;
-    dynL100El.innerText = `${dyn.consumptionL100.toFixed(2).replace('.', ',')} L/100km (${sign})`;
+    const deltaStr = dyn.deltaPct === 0
+      ? 'Base reale'
+      : (dyn.deltaPct > 0 ? `+${dyn.deltaPct}%` : `${dyn.deltaPct}%`);
+    dynL100El.innerText = `${dyn.consumptionL100.toFixed(2).replace('.', ',')} L/100km (${deltaStr})`;
   }
 
   const estFuelEl = document.getElementById('tripModalEstFuel');
   if (estFuelEl) {
-    estFuelEl.innerText = `${dyn.litersUsed.toFixed(1).replace('.', ',')} L • € ${dyn.cost.toFixed(2).replace('.', ',')}`;
+    estFuelEl.innerText = `${dyn.litersUsed.toFixed(2).replace('.', ',')} L • € ${dyn.cost.toFixed(2).replace('.', ',')}`;
   }
 }
 
@@ -5126,7 +5402,7 @@ function saveTripFromModal() {
   const timestamp = tripDateObj.getTime();
   const dateLabel = formatTransactionDisplayDate({ timestamp, isoDate, time: timeStr });
 
-  const dyn = calculateDynamicTripConsumption(car, km, dur, customConsVal);
+  const dyn = calculateDynamicTripConsumption(car, km, dur, customConsVal, tripCalcMode === 'exact');
 
   car.currentOdo += Math.round(km);
   applyTripFuelDeduction(car, dyn.litersUsed);
