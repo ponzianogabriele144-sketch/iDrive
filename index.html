@@ -825,22 +825,35 @@
           <p class="text-[11px] text-[var(--text-muted)]">Scegli l'arco temporale del report: giornaliero, settimanale, mensile, annuale o totale</p>
         </div>
 
-        <!-- SELETTORE TIPO REPORT (GIORNALIERO / SETTIMANALE / MENSILE / ANNUALE / TOTALE) -->
+        <!-- SELETTORE TIPO REPORT + INTERVALLO DA GIORNO A GIORNO -->
         <div class="bg-[var(--bg-card)] border border-[var(--border-color)] p-3 rounded-2xl shadow-sm space-y-2.5">
           <div class="flex items-center justify-between px-0.5">
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-500 flex items-center gap-1">📊 Tipo di Report</span>
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-500 flex items-center gap-1">📊 Scegli Periodo del Report</span>
             <button type="button" onclick="resetReportPeriodToToday()" class="text-[10px] font-bold text-amber-400 hover:underline active:scale-95 transition">📍 Oggi</button>
           </div>
 
-          <div class="grid grid-cols-5 gap-1">
-            <button type="button" id="btnReportMode-daily" onclick="setReportPeriodMode('daily')" class="py-2 px-1 rounded-xl text-[10px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95 truncate">Giorno</button>
-            <button type="button" id="btnReportMode-weekly" onclick="setReportPeriodMode('weekly')" class="py-2 px-1 rounded-xl text-[10px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95 truncate">Settim.</button>
-            <button type="button" id="btnReportMode-monthly" onclick="setReportPeriodMode('monthly')" class="py-2 px-1 rounded-xl text-[10px] font-black bg-amber-500 text-black border border-amber-400 shadow-sm transition active:scale-95 truncate">Mese</button>
-            <button type="button" id="btnReportMode-yearly" onclick="setReportPeriodMode('yearly')" class="py-2 px-1 rounded-xl text-[10px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95 truncate">Anno</button>
-            <button type="button" id="btnReportMode-total" onclick="setReportPeriodMode('total')" class="py-2 px-1 rounded-xl text-[10px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95 truncate">Totale</button>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" id="btnReportMode-daily" onclick="setReportPeriodMode('daily')" class="py-2 px-1.5 rounded-xl text-[10.5px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95">Giorno</button>
+            <button type="button" id="btnReportMode-weekly" onclick="setReportPeriodMode('weekly')" class="py-2 px-1.5 rounded-xl text-[10.5px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95">Settimana</button>
+            <button type="button" id="btnReportMode-monthly" onclick="setReportPeriodMode('monthly')" class="py-2 px-1.5 rounded-xl text-[10.5px] font-black bg-amber-500 text-black border border-amber-400 shadow-sm transition active:scale-95">Mese</button>
+            <button type="button" id="btnReportMode-yearly" onclick="setReportPeriodMode('yearly')" class="py-2 px-1.5 rounded-xl text-[10.5px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95">Anno</button>
+            <button type="button" id="btnReportMode-total" onclick="setReportPeriodMode('total')" class="py-2 px-1.5 rounded-xl text-[10.5px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95">Totale</button>
+            <button type="button" id="btnReportMode-custom" onclick="setReportPeriodMode('custom')" class="py-2 px-1.5 rounded-xl text-[10.5px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] border border-[var(--border-color)] transition active:scale-95">📅 Da / A</button>
           </div>
 
-          <!-- Navigatore ◀ Periodo ▶ (nascosto in modalità Totale) -->
+          <!-- Scelta Esatta Da Giorno -> A Giorno -->
+          <div class="grid grid-cols-2 gap-2 pt-0.5">
+            <div class="space-y-0.5">
+              <label class="block text-[9.5px] font-bold text-[var(--text-muted)] px-0.5">Dal giorno:</label>
+              <input type="date" id="reportDateFrom" onchange="onReportCustomDateChange()" class="w-full bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--input-text)] rounded-xl px-2.5 py-1.5 text-[11px] font-mono focus:outline-none focus:border-amber-500">
+            </div>
+            <div class="space-y-0.5">
+              <label class="block text-[9.5px] font-bold text-[var(--text-muted)] px-0.5">Al giorno:</label>
+              <input type="date" id="reportDateTo" onchange="onReportCustomDateChange()" class="w-full bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--input-text)] rounded-xl px-2.5 py-1.5 text-[11px] font-mono focus:outline-none focus:border-amber-500">
+            </div>
+          </div>
+
+          <!-- Navigatore ◀ Periodo ▶ (nascosto in modalità Totale / Da-A) -->
           <div id="reportPeriodNavRow" class="flex items-center justify-between gap-2 pt-0.5">
             <button type="button" onclick="stepReportPeriod(-1)" class="w-9 h-9 rounded-xl bg-[var(--bg-sub)] hover:bg-amber-500/15 border border-[var(--border-color)] text-[var(--text-main)] font-bold text-xs flex items-center justify-center active:scale-90 transition">◀</button>
             <div class="flex-1 text-center py-1.5 px-2 rounded-xl bg-[var(--bg-sub)] border border-[var(--border-color)]">
@@ -857,7 +870,7 @@
             <span class="text-2xl">📄</span>
             <div>
               <div id="reportBoxPdfTitle" class="text-xs font-bold text-[var(--text-main)]">Documento Report Mensile</div>
-              <div id="reportBoxPdfSub" class="text-[11px] text-[var(--text-muted)]">Somma esatta dei rifornimenti, litri, km, ore di guida e polizze</div>
+              <div id="reportBoxPdfSub" class="text-[11px] text-[var(--text-muted)]">Rifornimenti per auto, tratte per auto, analisi smart e consumi</div>
             </div>
           </div>
 
@@ -865,6 +878,22 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             <span id="btnGeneratePdfLabel">Genera & Visualizza Report PDF (Mensile)</span>
           </button>
+        </div>
+
+        <!-- ANTEPRIMA ANALISI & CARATTERISTICHE DEL PERIODO -->
+        <div class="bg-[var(--bg-card)] border border-[var(--border-color)] p-4 rounded-2xl shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div class="w-7 h-7 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center font-bold text-xs">✨</div>
+              <div>
+                <h3 class="text-xs font-bold text-[var(--text-main)]">Analisi & Caratteristiche Guida</h3>
+                <p id="reportInsightsTabSub" class="text-[10px] text-[var(--text-muted)]">Tratta più frequente, media km/tempo e abitudini</p>
+              </div>
+            </div>
+          </div>
+          <div id="reportInsightsTabContainer" class="space-y-1.5 text-[11px]">
+            <!-- Popolato da renderReportTabUI() -->
+          </div>
         </div>
 
         <!-- SEZIONE: Spesa Rifornimenti nel Periodo Selezionato (Solo Pieni Effettuati) -->
@@ -1175,14 +1204,19 @@
         <button onclick="closeModal('modalPdfReport')" class="text-zinc-400 hover:text-white p-1">✕</button>
       </div>
 
-      <!-- Selettore Rapido Periodo anche dentro il PDF (non stampato) -->
-      <div class="space-y-1.5 no-print">
-        <div class="grid grid-cols-5 gap-1">
+      <!-- Selettore Rapido Periodo + Da/A anche dentro il PDF (non stampato) -->
+      <div class="space-y-2 no-print">
+        <div class="grid grid-cols-3 gap-1">
           <button type="button" id="btnPdfMode-daily" onclick="setReportPeriodMode('daily')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 transition active:scale-95">Giorno</button>
-          <button type="button" id="btnPdfMode-weekly" onclick="setReportPeriodMode('weekly')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 transition active:scale-95">Settim.</button>
+          <button type="button" id="btnPdfMode-weekly" onclick="setReportPeriodMode('weekly')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 transition active:scale-95">Settimana</button>
           <button type="button" id="btnPdfMode-monthly" onclick="setReportPeriodMode('monthly')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-black bg-amber-500 text-black border border-amber-400 transition active:scale-95">Mese</button>
           <button type="button" id="btnPdfMode-yearly" onclick="setReportPeriodMode('yearly')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 transition active:scale-95">Anno</button>
           <button type="button" id="btnPdfMode-total" onclick="setReportPeriodMode('total')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 transition active:scale-95">Totale</button>
+          <button type="button" id="btnPdfMode-custom" onclick="setReportPeriodMode('custom')" class="py-1.5 px-1 rounded-lg text-[9.5px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700 transition active:scale-95">📅 Da / A</button>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <input type="date" id="pdfDateFrom" onchange="onPdfCustomDateChange()" class="bg-zinc-950 border border-zinc-700 text-white rounded-lg px-2 py-1 text-[10px] font-mono focus:outline-none focus:border-amber-500">
+          <input type="date" id="pdfDateTo" onchange="onPdfCustomDateChange()" class="bg-zinc-950 border border-zinc-700 text-white rounded-lg px-2 py-1 text-[10px] font-mono focus:outline-none focus:border-amber-500">
         </div>
         <div id="pdfPeriodNavRow" class="flex items-center justify-between gap-1.5">
           <button type="button" onclick="stepReportPeriod(-1)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-[10px]">◀</button>
@@ -1191,94 +1225,87 @@
         </div>
       </div>
 
-      <!-- FOGLIO A4 BIANCO STAMPABILE CON TUTTI I DATI RICHIESTI -->
-      <div class="p-3.5 rounded-2xl bg-white text-zinc-900 space-y-3 text-[11px] shadow-lg border border-zinc-200">
+      <!-- FOGLIO A4 BIANCO STAMPABILE CON RIFORNIMENTI, TRATTE PER AUTO E CARATTERISTICHE -->
+      <div class="p-3.5 rounded-2xl bg-white text-zinc-900 space-y-3.5 text-[11px] shadow-lg border border-zinc-200">
         <!-- Intestazione Documento -->
-        <div class="flex justify-between items-start border-b border-zinc-300 pb-2">
+        <div class="flex justify-between items-start border-b-2 border-zinc-900 pb-2">
           <div>
-            <div id="pdfDocMainTitle" class="font-black text-xs text-black">RESOCONTO MENSILE CARBURANTE</div>
-            <div class="text-[9px] text-zinc-600 font-medium">Proprietario: Gabriele Ponziano • Uso Personale</div>
+            <div id="pdfDocMainTitle" class="font-black text-xs text-black tracking-tight">RESOCONTO COMPLETO CARBURANTE & TRATTE</div>
+            <div class="text-[9px] text-zinc-600 font-medium">Proprietario: Gabriele Ponziano • iDrive Garage</div>
           </div>
-          <div id="pdfHeaderMonthBadge" class="text-[9px] text-right text-zinc-600 font-mono font-bold">
+          <div id="pdfHeaderMonthBadge" class="text-[8.5px] text-right text-zinc-800 font-mono font-bold bg-zinc-100 px-2 py-0.5 rounded-md border border-zinc-200">
             Dicembre 2026
           </div>
         </div>
 
-        <!-- Riepilogo Somma Rifornimenti del Periodo (Solo Pieni Effettuati) -->
-        <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
+        <!-- Riepilogo Spesa Totale Rifornimenti + 4 KPI Generali -->
+        <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between">
           <div>
-            <div id="pdfTotalBoxTitle" class="text-[8.5px] font-bold uppercase tracking-wider text-amber-800">Totale Spesa Rifornimenti</div>
-            <div id="pdfRefuelsCountSummary" class="text-[9px] text-zinc-600 font-medium">0 rifornimenti effettuati nel periodo</div>
+            <div id="pdfTotalBoxTitle" class="text-[8.5px] font-black uppercase tracking-wider text-amber-900">Spesa Totale Rifornimenti</div>
+            <div id="pdfRefuelsCountSummary" class="text-[9px] text-zinc-700 font-medium">0 rifornimenti effettuati nel periodo</div>
           </div>
           <div id="pdfTotalRefuelsMonthAmount" class="text-base font-black font-mono text-black">€ 0,00</div>
         </div>
 
-        <!-- 4 KPI Sintetici del Periodo nel PDF -->
         <div class="grid grid-cols-4 gap-1.5 text-center text-[8.5px]">
           <div class="bg-zinc-50 p-1.5 rounded-lg border border-zinc-200">
-            <div class="text-zinc-500 font-semibold">Pieni</div>
-            <div id="pdfKpiCount" class="font-black text-black text-[11px] font-mono">0</div>
-          </div>
-          <div class="bg-zinc-50 p-1.5 rounded-lg border border-zinc-200">
-            <div class="text-zinc-500 font-semibold">Litri</div>
+            <div class="text-zinc-500 font-semibold">Litri Pieni</div>
             <div id="pdfKpiLiters" class="font-black text-black text-[11px] font-mono">0,0 L</div>
           </div>
           <div class="bg-zinc-50 p-1.5 rounded-lg border border-zinc-200">
-            <div class="text-zinc-500 font-semibold">Km</div>
-            <div id="pdfKpiKm" class="font-black text-black text-[11px] font-mono">0 km</div>
+            <div class="text-zinc-500 font-semibold">Litri Tratte</div>
+            <div id="pdfKpiTripLiters" class="font-black text-cyan-700 text-[11px] font-mono">0,0 L</div>
+          </div>
+          <div class="bg-zinc-50 p-1.5 rounded-lg border border-zinc-200">
+            <div class="text-zinc-500 font-semibold">Km Percorsi</div>
+            <div id="pdfKpiKm" class="font-black text-blue-700 text-[11px] font-mono">0 km</div>
           </div>
           <div class="bg-zinc-50 p-1.5 rounded-lg border border-zinc-200">
             <div class="text-zinc-500 font-semibold">Ore Guida</div>
-            <div id="pdfKpiHours" class="font-black text-black text-[11px] font-mono">0,0 h</div>
+            <div id="pdfKpiHours" class="font-black text-purple-700 text-[11px] font-mono">0,0 h</div>
           </div>
         </div>
 
-        <!-- Box 1: Ripartizione Spesa per Auto nel Periodo -->
-        <div class="space-y-1">
-          <div class="font-bold text-[10px] text-zinc-800 flex justify-between items-center">
-            <span id="pdfCarsBreakdownTitle">SPESA RIFORNIMENTI PER AUTO:</span>
-            <span id="pdfCarsCountBadge" class="text-[9px] text-zinc-500 font-normal">Garage</span>
+        <!-- BOX CARATTERISTICHE & ANALISI INTELLIGENTE DEL PERIODO -->
+        <div class="p-2.5 rounded-xl bg-purple-50/70 border border-purple-200 space-y-1.5">
+          <div class="font-black text-[9.5px] uppercase tracking-wider text-purple-900 flex items-center justify-between">
+            <span>✨ CARATTERISTICHE & ANALISI DI GUIDA</span>
+            <span id="pdfKpiCount" class="text-[8.5px] font-mono text-purple-700">0 attività</span>
           </div>
-          <div class="bg-zinc-50 p-2 rounded-xl border border-zinc-200">
-            <div id="pdfLegendCarsContainer" class="flex flex-wrap justify-around w-full text-[8.5px] text-zinc-700 gap-1.5">
-              <!-- Popolato dinamicamente da renderPdfReport() -->
-            </div>
+          <div id="pdfInsightsContainer" class="space-y-1 text-[9px] text-zinc-800 leading-snug">
+            <!-- Popolato da renderPdfReport() -->
           </div>
         </div>
 
-        <!-- Box 2: Tabella Rifornimenti del Periodo con Somma Finale -->
-        <div class="space-y-1">
-          <div id="pdfTableHeaderTitle" class="font-bold text-[10px] text-zinc-800">ELENCO RIFORNIMENTI (SOMMA PIENI):</div>
-          <div class="overflow-hidden border border-zinc-200 rounded-xl">
-            <table class="w-full text-[9px] text-left">
-              <thead class="bg-zinc-100 text-zinc-700 font-bold border-b border-zinc-200">
-                <tr>
-                  <th class="p-1.5">Data / Ora</th>
-                  <th class="p-1.5">Auto</th>
-                  <th class="p-1.5 text-right">Litri</th>
-                  <th class="p-1.5 text-right">€/L</th>
-                  <th class="p-1.5 text-right">Importo</th>
-                </tr>
-              </thead>
-              <tbody id="pdfTripsTableBody" class="divide-y divide-zinc-200 text-zinc-800">
-                <tr>
-                  <td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun rifornimento registrato nel periodo selezionato.</td>
-                </tr>
-              </tbody>
-              <tfoot id="pdfRefuelsTableFoot" class="bg-amber-50 border-t border-amber-200 font-bold text-black">
-                <tr>
-                  <td colspan="4" class="p-1.5">TOTALE RIFORNIMENTI (0 pieni)</td>
-                  <td class="p-1.5 text-right font-mono">€ 0,00</td>
-                </tr>
-              </tfoot>
-            </table>
+        <!-- SEZIONE 1 (STILE AMBRA / TABELLA CONTABILE): RIFORNIMENTI PER OGNI AUTO -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between border-b border-amber-300 pb-1">
+            <span id="pdfTableHeaderTitle" class="font-black text-[10px] text-amber-900 flex items-center gap-1">⛽ SEZIONE 1 — SPESE RIFORNIMENTI PER AUTO</span>
+            <span id="pdfCarsCountBadge" class="text-[8.5px] font-mono text-amber-800 font-bold">Solo Pieni</span>
+          </div>
+          <div id="pdfLegendCarsContainer" class="flex flex-wrap justify-around w-full text-[8.5px] text-zinc-700 bg-amber-50/60 p-1.5 rounded-lg border border-amber-200 gap-1.5">
+            <!-- Popolato da renderPdfReport() -->
+          </div>
+          <div id="pdfRefuelsByCarContainer" class="space-y-2">
+            <!-- Popolato da renderPdfReport() con tabella separata per ogni auto -->
+          </div>
+        </div>
+
+        <!-- SEZIONE 2 (STILE BLU / SCHEDE DIARIO): TRATTE PERCORSE PER OGNI AUTO -->
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between border-b border-blue-300 pb-1">
+            <span class="font-black text-[10px] text-blue-900 flex items-center gap-1">🛣️ SEZIONE 2 — DIARIO TRATTE PER AUTO</span>
+            <span id="pdfTripsTotalCountBadge" class="text-[8.5px] font-mono text-blue-800 font-bold">0 tratte</span>
+          </div>
+          <div id="pdfTripsByCarContainer" class="space-y-2">
+            <!-- Popolato da renderPdfReport() con schede blu raggruppate per ogni auto -->
           </div>
         </div>
 
         <!-- Box: Resoconto Litri Riforniti nel Periodo -->
         <div class="space-y-1 border border-zinc-200 rounded-xl p-2.5 bg-zinc-50">
           <div class="font-bold text-[10px] text-zinc-800 flex justify-between items-center">
-            <span>RESOCONTO LITRI RIFORNITI:</span>
+            <span>RIEPILOGO MEDIE & VOLUMI:</span>
             <span id="pdfLitersMonthLabel" class="text-[9px] text-zinc-500 font-mono">Periodo</span>
           </div>
           <div class="grid grid-cols-3 gap-2 text-center text-[9px]">
@@ -2217,6 +2244,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=12"></script>
+  <script src="./app.js?v=13"></script>
 </body>
 </html>

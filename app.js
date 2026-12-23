@@ -2546,11 +2546,49 @@ const CAR_PALETTE = [
   { bg: 'bg-orange-500', hex: '#f97316', text: 'text-orange-400' }
 ];
 
-// ==================== MOTORE REPORT MULTI-PERIODO (GIORNALIERO / SETTIMANALE / MENSILE / ANNUALE / TOTALE) ====================
+// ==================== MOTORE REPORT MULTI-PERIODO (GIORNO / SETTIMANA / MESE / ANNO / TOTALE / DA-A) ====================
 let reportConfig = {
-  mode: 'monthly', // 'daily' | 'weekly' | 'monthly' | 'yearly' | 'total'
-  refDateIso: getSystemDateKey(new Date())
+  mode: 'monthly', // 'daily' | 'weekly' | 'monthly' | 'yearly' | 'total' | 'custom'
+  refDateIso: getSystemDateKey(new Date()),
+  customFromIso: getSystemDateKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+  customToIso: getSystemDateKey(new Date())
 };
+
+function formatShortItalianIso(isoStr) {
+  if (!isoStr || typeof isoStr !== 'string') return '--/--/----';
+  const parts = isoStr.split('-');
+  if (parts.length !== 3) return isoStr;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function escapeReportHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getEarliestGarageIsoDate() {
+  const today = new Date();
+  const todayLocal = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let earliestTs = todayLocal.getTime();
+  appCars.forEach(c => {
+    (c.refuels || []).forEach(r => {
+      normalizeTransactionDate(r);
+      if (r.timestamp && r.timestamp < earliestTs) earliestTs = r.timestamp;
+    });
+    (c.trips || []).forEach(t => {
+      normalizeTransactionDate(t);
+      if (t.timestamp && t.timestamp < earliestTs) earliestTs = t.timestamp;
+    });
+  });
+  return {
+    earliestTs,
+    earliestIso: getSystemDateKey(new Date(earliestTs)),
+    todayLocal
+  };
+}
 
 function getReportPeriodBounds() {
   const ref = parseLocalIsoDate(reportConfig.refDateIso);
@@ -2558,13 +2596,35 @@ function getReportPeriodBounds() {
   const todayLocal = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const mode = reportConfig.mode || 'monthly';
 
+  if (mode === 'custom') {
+    let fromIso = reportConfig.customFromIso || getSystemDateKey(new Date(today.getFullYear(), today.getMonth(), 1));
+    let toIso = reportConfig.customToIso || getSystemDateKey(todayLocal);
+    if (fromIso > toIso) {
+      const tmp = fromIso;
+      fromIso = toIso;
+      toIso = tmp;
+    }
+    const startDate = parseLocalIsoDate(fromIso);
+    const endDate = parseLocalIsoDate(toIso);
+    const daysSpan = Math.max(1, Math.floor((endDate - startDate) / 86400000) + 1);
+    return {
+      mode: 'custom',
+      modeName: 'Personalizzato',
+      docTitle: 'RESOCONTO COMPLETO CARBURANTE & TRATTE',
+      startIso: fromIso,
+      endIso: toIso,
+      label: `${formatShortItalianIso(fromIso)} → ${formatShortItalianIso(toIso)}`,
+      daysSpan
+    };
+  }
+
   if (mode === 'daily') {
     const iso = getSystemDateKey(ref);
     const label = `${ref.getDate()} ${IT_MONTH_NAMES[ref.getMonth()]} ${ref.getFullYear()}`;
     return {
       mode: 'daily',
       modeName: 'Giornaliero',
-      docTitle: 'RESOCONTO GIORNALIERO CARBURANTE',
+      docTitle: 'RESOCONTO GIORNALIERO CARBURANTE & TRATTE',
       startIso: iso,
       endIso: iso,
       label,
@@ -2584,7 +2644,7 @@ function getReportPeriodBounds() {
     return {
       mode: 'weekly',
       modeName: 'Settimanale',
-      docTitle: 'RESOCONTO SETTIMANALE CARBURANTE',
+      docTitle: 'RESOCONTO SETTIMANALE CARBURANTE & TRATTE',
       startIso,
       endIso,
       label: formatWeekRangeLabel(mon, sun, false),
@@ -2604,7 +2664,7 @@ function getReportPeriodBounds() {
     return {
       mode: 'yearly',
       modeName: 'Annuale',
-      docTitle: 'RESOCONTO ANNUALE CARBURANTE',
+      docTitle: 'RESOCONTO ANNUALE CARBURANTE & TRATTE',
       startIso: getSystemDateKey(startDate),
       endIso: getSystemDateKey(endDate),
       label: `Anno ${y}`,
@@ -2613,25 +2673,16 @@ function getReportPeriodBounds() {
   }
 
   if (mode === 'total') {
-    // Calcola arco giorni dalla prima transazione registrata fino a oggi
-    let earliestTs = todayLocal.getTime();
-    appCars.forEach(c => {
-      (c.refuels || []).forEach(r => {
-        normalizeTransactionDate(r);
-        if (r.timestamp && r.timestamp < earliestTs) earliestTs = r.timestamp;
-      });
-      (c.trips || []).forEach(t => {
-        normalizeTransactionDate(t);
-        if (t.timestamp && t.timestamp < earliestTs) earliestTs = t.timestamp;
-      });
-    });
+    const { earliestTs, earliestIso } = getEarliestGarageIsoDate();
     const daysSpan = Math.max(1, Math.floor((todayLocal.getTime() - earliestTs) / 86400000) + 1);
     return {
       mode: 'total',
       modeName: 'Totale',
-      docTitle: 'RESOCONTO TOTALE STORICO CARBURANTE',
+      docTitle: 'RESOCONTO TOTALE STORICO CARBURANTE & TRATTE',
       startIso: '0000-01-01',
       endIso: '9999-12-31',
+      displayStartIso: earliestIso,
+      displayEndIso: getSystemDateKey(todayLocal),
       label: 'Storico Completo',
       daysSpan
     };
@@ -2649,7 +2700,7 @@ function getReportPeriodBounds() {
   return {
     mode: 'monthly',
     modeName: 'Mensile',
-    docTitle: 'RESOCONTO MENSILE CARBURANTE',
+    docTitle: 'RESOCONTO MENSILE CARBURANTE & TRATTE',
     startIso: getSystemDateKey(startDate),
     endIso: getSystemDateKey(endDate),
     label: `${IT_MONTH_NAMES[m]} ${y}`,
@@ -2664,14 +2715,53 @@ function isTransactionInReportPeriod(item) {
 }
 
 function setReportPeriodMode(mode) {
-  const allowed = ['daily', 'weekly', 'monthly', 'yearly', 'total'];
-  reportConfig.mode = allowed.includes(mode) ? mode : 'monthly';
+  const allowed = ['daily', 'weekly', 'monthly', 'yearly', 'total', 'custom'];
+  const prevBounds = getReportPeriodBounds();
+  const nextMode = allowed.includes(mode) ? mode : 'monthly';
+  if (nextMode === 'custom' && reportConfig.mode !== 'custom') {
+    if (prevBounds.mode === 'total') {
+      reportConfig.customFromIso = prevBounds.displayStartIso || getSystemDateKey(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+      reportConfig.customToIso = prevBounds.displayEndIso || getSystemDateKey(new Date());
+    } else {
+      reportConfig.customFromIso = prevBounds.startIso;
+      reportConfig.customToIso = prevBounds.endIso;
+    }
+  }
+  reportConfig.mode = nextMode;
   renderReportTabUI();
   renderPdfReport();
 }
 
+function applyCustomReportDates(fromVal, toVal) {
+  const todayIso = getSystemDateKey(new Date());
+  let fromIso = (fromVal && /^\d{4}-\d{2}-\d{2}$/.test(fromVal)) ? fromVal : (reportConfig.customFromIso || todayIso);
+  let toIso = (toVal && /^\d{4}-\d{2}-\d{2}$/.test(toVal)) ? toVal : (reportConfig.customToIso || todayIso);
+  if (fromIso > toIso) {
+    const tmp = fromIso;
+    fromIso = toIso;
+    toIso = tmp;
+  }
+  reportConfig.customFromIso = fromIso;
+  reportConfig.customToIso = toIso;
+  reportConfig.mode = 'custom';
+  renderReportTabUI();
+  renderPdfReport();
+}
+
+function onReportCustomDateChange() {
+  const fromEl = document.getElementById('reportDateFrom');
+  const toEl = document.getElementById('reportDateTo');
+  applyCustomReportDates(fromEl ? fromEl.value : '', toEl ? toEl.value : '');
+}
+
+function onPdfCustomDateChange() {
+  const fromEl = document.getElementById('pdfDateFrom');
+  const toEl = document.getElementById('pdfDateTo');
+  applyCustomReportDates(fromEl ? fromEl.value : '', toEl ? toEl.value : '');
+}
+
 function stepReportPeriod(delta) {
-  if (reportConfig.mode === 'total') return;
+  if (reportConfig.mode === 'total' || reportConfig.mode === 'custom') return;
   const ref = parseLocalIsoDate(reportConfig.refDateIso);
   let nextDate = ref;
   if (reportConfig.mode === 'daily') {
@@ -2689,24 +2779,166 @@ function stepReportPeriod(delta) {
 }
 
 function resetReportPeriodToToday() {
-  reportConfig.refDateIso = getSystemDateKey(new Date());
+  const today = new Date();
+  const todayIso = getSystemDateKey(today);
+  reportConfig.refDateIso = todayIso;
+  if (reportConfig.mode === 'custom') {
+    reportConfig.customFromIso = getSystemDateKey(new Date(today.getFullYear(), today.getMonth(), 1));
+    reportConfig.customToIso = todayIso;
+  }
   renderReportTabUI();
   renderPdfReport();
 }
 
-function renderReportTabUI() {
-  const car = appCars[activeCarIndex] || { refuels: [], trips: [] };
-  const b = getReportPeriodBounds();
-  const modes = ['daily', 'weekly', 'monthly', 'yearly', 'total'];
+function formatTripMinutesReadable(mins) {
+  const rounded = Math.max(0, Math.round(mins || 0));
+  if (rounded < 60) return `${rounded} min`;
+  const h = Math.floor(rounded / 60);
+  const m = rounded % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
 
-  // Aggiorna stato pulsanti sia nella tab Report sia nel modale PDF
+function getTripEstimatedLiters(trip, carFallbackConsumption) {
+  const km = parseFloat(trip && trip.km) || 0;
+  const cons = (trip && parseFloat(trip.lPer100km) > 0)
+    ? parseFloat(trip.lPer100km)
+    : (parseFloat(carFallbackConsumption) || 6.0);
+  return (km * cons) / 100;
+}
+
+function computePeriodInsights(allPeriodRefuels, allPeriodTrips) {
+  const insights = [];
+  const trips = allPeriodTrips || [];
+  const refuels = allPeriodRefuels || [];
+
+  if (trips.length === 0 && refuels.length === 0) {
+    insights.push({
+      icon: 'ℹ️',
+      title: 'Nessun dato nel periodo',
+      detail: 'Non ci sono rifornimenti né tratte registrate nell\'intervallo selezionato.'
+    });
+    return insights;
+  }
+
+  if (trips.length > 0) {
+    // 1. Tratta più frequente (oppure tratta più lunga se tutte uniche)
+    const freqMap = new Map();
+    let longestTrip = trips[0];
+    let totalKm = 0;
+    let totalMin = 0;
+    let totalTripLiters = 0;
+    const carKmMap = new Map();
+
+    trips.forEach(t => {
+      const km = parseFloat(t.km) || 0;
+      const mins = parseFloat(t.durationMinutes) || 0;
+      const liters = getTripEstimatedLiters(t, t.carAvgConsumption);
+      totalKm += km;
+      totalMin += mins;
+      totalTripLiters += liters;
+
+      if (km > (parseFloat(longestTrip.km) || 0)) longestTrip = t;
+
+      const rawTitle = (t.title || 'Tratta senza nome').trim();
+      const key = rawTitle.toLowerCase();
+      if (!freqMap.has(key)) {
+        freqMap.set(key, { title: rawTitle, count: 0, totalKm: 0, totalMin: 0 });
+      }
+      const entry = freqMap.get(key);
+      entry.count += 1;
+      entry.totalKm += km;
+      entry.totalMin += mins;
+
+      const cName = t.carName || 'Auto';
+      if (!carKmMap.has(cName)) carKmMap.set(cName, { name: cName, km: 0, count: 0 });
+      const cEntry = carKmMap.get(cName);
+      cEntry.km += km;
+      cEntry.count += 1;
+    });
+
+    let topFreq = null;
+    freqMap.forEach(entry => {
+      if (!topFreq || entry.count > topFreq.count || (entry.count === topFreq.count && entry.totalKm > topFreq.totalKm)) {
+        topFreq = entry;
+      }
+    });
+
+    if (topFreq && topFreq.count >= 2) {
+      const avgTopMin = topFreq.totalMin / topFreq.count;
+      insights.push({
+        icon: '🔁',
+        title: 'Tratta più frequente',
+        detail: `Hai fatto di più <b>"${escapeReportHtml(topFreq.title)}"</b> (${topFreq.count} volte • ${topFreq.totalKm.toFixed(1).replace('.', ',')} km tot, media ${formatTripMinutesReadable(avgTopMin)}).`
+      });
+    } else if (longestTrip) {
+      insights.push({
+        icon: '🏁',
+        title: 'Tratta più lunga',
+        detail: `<b>"${escapeReportHtml(longestTrip.title || 'Tratta')}"</b> di ${(parseFloat(longestTrip.km) || 0).toFixed(1).replace('.', ',')} km in ${formatTripMinutesReadable(longestTrip.durationMinutes)} (${escapeReportHtml(longestTrip.carName || 'Auto')}).`
+      });
+    }
+
+    // 2. Tratta media (km, tempo, velocità media)
+    const avgKm = totalKm / trips.length;
+    const avgMin = totalMin / trips.length;
+    const avgSpeed = totalMin > 0 ? (totalKm / (totalMin / 60)) : 0;
+    insights.push({
+      icon: '📏',
+      title: 'La tua tratta media',
+      detail: `<b>${avgKm.toFixed(1).replace('.', ',')} km</b> in <b>${formatTripMinutesReadable(avgMin)}</b>${avgSpeed > 0 ? ` (~${Math.round(avgSpeed)} km/h)` : ''} su ${trips.length} ${trips.length === 1 ? 'tratta' : 'tratte'}.`
+    });
+
+    // 3. Auto più utilizzata nel periodo
+    let topCar = null;
+    carKmMap.forEach(cEntry => {
+      if (!topCar || cEntry.km > topCar.km) topCar = cEntry;
+    });
+    if (topCar && totalKm > 0) {
+      const pct = Math.round((topCar.km / totalKm) * 100);
+      insights.push({
+        icon: '🚗',
+        title: 'Auto più usata',
+        detail: `<b>${escapeReportHtml(topCar.name)}</b> con ${topCar.km.toFixed(1).replace('.', ',')} km (${pct}% del totale • ${topCar.count} ${topCar.count === 1 ? 'tratta' : 'tratte'}).`
+      });
+    }
+
+    // 4. Consumo medio ponderato sulle tratte
+    if (totalKm > 0 && totalTripLiters > 0) {
+      const weightedCons = (totalTripLiters / totalKm) * 100;
+      insights.push({
+        icon: '💧',
+        title: 'Consumo medio tratte',
+        detail: `<b>${weightedCons.toFixed(1).replace('.', ',')} L/100km</b> • consumo stimato totale di <b>${totalTripLiters.toFixed(1).replace('.', ',')} L</b>.`
+      });
+    }
+  }
+
+  // 5. Media rifornimenti e prezzo carburante
+  if (refuels.length > 0) {
+    const totCost = refuels.reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0);
+    const totLit = refuels.reduce((a, r) => a + (parseFloat(r.liters) || 0), 0);
+    const avgCost = totCost / refuels.length;
+    const avgLit = totLit / refuels.length;
+    const avgPrice = totLit > 0 ? (totCost / totLit) : 0;
+    insights.push({
+      icon: '⛽',
+      title: 'Abitudini rifornimento',
+      detail: `Media <b>€ ${avgCost.toFixed(2).replace('.', ',')}</b> a pieno (${avgLit.toFixed(1).replace('.', ',')} L${avgPrice > 0 ? ` • prezzo medio € ${avgPrice.toFixed(3).replace('.', ',')}/L` : ''}).`
+    });
+  }
+
+  return insights;
+}
+
+function syncReportControlsUI(b) {
+  const modes = ['daily', 'weekly', 'monthly', 'yearly', 'total', 'custom'];
   modes.forEach(m => {
     const isSel = (m === b.mode);
     const tabBtn = document.getElementById('btnReportMode-' + m);
     if (tabBtn) {
       tabBtn.className = isSel
-        ? 'py-2 px-1 rounded-xl text-[10px] font-black bg-amber-500 text-black border border-amber-400 shadow-sm transition active:scale-95 truncate'
-        : 'py-2 px-1 rounded-xl text-[10px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] hover:text-[var(--text-main)] border border-[var(--border-color)] transition active:scale-95 truncate';
+        ? 'py-2 px-1.5 rounded-xl text-[10.5px] font-black bg-amber-500 text-black border border-amber-400 shadow-sm transition active:scale-95 truncate'
+        : 'py-2 px-1.5 rounded-xl text-[10.5px] font-bold bg-[var(--bg-sub)] text-[var(--text-muted)] hover:text-[var(--text-main)] border border-[var(--border-color)] transition active:scale-95 truncate';
     }
     const pdfBtn = document.getElementById('btnPdfMode-' + m);
     if (pdfBtn) {
@@ -2716,11 +2948,31 @@ function renderReportTabUI() {
     }
   });
 
-  // Mostra/nascondi navigatore ◀ ▶ in modalità Totale
+  // Sincronizza i campi <input type="date"> sia in tab Report che nel modale PDF
+  const inputStart = b.mode === 'total' ? (b.displayStartIso || '') : b.startIso;
+  const inputEnd = b.mode === 'total' ? (b.displayEndIso || '') : b.endIso;
+  ['reportDateFrom', 'pdfDateFrom'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && inputStart) el.value = inputStart;
+  });
+  ['reportDateTo', 'pdfDateTo'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && inputEnd) el.value = inputEnd;
+  });
+
+  // Mostra/nascondi navigatore ◀ ▶ in modalità Totale e Personalizzato (Da / A)
+  const hideNav = (b.mode === 'total' || b.mode === 'custom');
   const navRow = document.getElementById('reportPeriodNavRow');
-  if (navRow) navRow.classList.toggle('hidden', b.mode === 'total');
+  if (navRow) navRow.classList.toggle('hidden', hideNav);
   const pdfNavRow = document.getElementById('pdfPeriodNavRow');
-  if (pdfNavRow) pdfNavRow.classList.toggle('hidden', b.mode === 'total');
+  if (pdfNavRow) pdfNavRow.classList.toggle('hidden', hideNav);
+}
+
+function renderReportTabUI() {
+  const car = appCars[activeCarIndex] || { refuels: [], trips: [] };
+  const b = getReportPeriodBounds();
+
+  syncReportControlsUI(b);
 
   const lbl = document.getElementById('reportActivePeriodLabel');
   if (lbl) lbl.innerText = b.label;
@@ -2743,9 +2995,38 @@ function renderReportTabUI() {
   const carKm = carTrips.reduce((a, t) => a + (parseFloat(t.km) || 0), 0);
   const carHours = carTrips.reduce((a, t) => a + (parseFloat(t.durationMinutes) || 0), 0) / 60;
 
-  const garageFuelCost = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0), 0);
-  const garageRefuelCount = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).length, 0);
-  const garageLiters = appCars.reduce((tot, c) => tot + (c.refuels || []).filter(r => isTransactionInReportPeriod(r)).reduce((a, r) => a + (parseFloat(r.liters) || 0), 0), 0);
+  const allPeriodRefuels = [];
+  const allPeriodTrips = [];
+  appCars.forEach(c => {
+    (c.refuels || [])
+      .filter(r => isTransactionInReportPeriod(r))
+      .forEach(r => allPeriodRefuels.push({ ...r, carName: c.name }));
+    (c.trips || [])
+      .filter(t => isTransactionInReportPeriod(t))
+      .forEach(t => allPeriodTrips.push({ ...t, carName: c.name, carAvgConsumption: c.avgConsumption }));
+  });
+
+  const garageFuelCost = allPeriodRefuels.reduce((a, r) => a + (parseFloat(r.totalCost) || 0), 0);
+  const garageRefuelCount = allPeriodRefuels.length;
+  const garageLiters = allPeriodRefuels.reduce((a, r) => a + (parseFloat(r.liters) || 0), 0);
+
+  // Anteprima Analisi & Caratteristiche Guida nella tab Report
+  const insightsTabSub = document.getElementById('reportInsightsTabSub');
+  if (insightsTabSub) {
+    insightsTabSub.innerText = `${b.label} • ${allPeriodTrips.length} tratte, ${garageRefuelCount} pieni`;
+  }
+  const insightsTabCont = document.getElementById('reportInsightsTabContainer');
+  if (insightsTabCont) {
+    const insights = computePeriodInsights(allPeriodRefuels, allPeriodTrips);
+    insightsTabCont.innerHTML = insights.map(ins => `
+      <div class="flex items-start gap-2 p-2 rounded-xl bg-[var(--bg-sub)] border border-[var(--border-color)]">
+        <span class="text-sm leading-none mt-0.5">${ins.icon}</span>
+        <div class="min-w-0 leading-snug text-[var(--text-main)]">
+          <span class="font-bold text-purple-400">${ins.title}:</span> ${ins.detail}
+        </div>
+      </div>
+    `).join('');
+  }
 
   const refTitle = document.getElementById('statRefuelPeriodTitle');
   if (refTitle) refTitle.innerText = `Spesa Rifornimenti (${b.modeName})`;
@@ -4964,11 +5245,13 @@ function calcRefuelModalTotal() {
   document.getElementById('refuelInputTotal').value = (l * p).toFixed(2);
 }
 
-// ==================== RENDERING REPORT PDF DINAMICO (MULTI-PERIODO) ====================
+// ==================== RENDERING REPORT PDF DINAMICO (RIFORNIMENTI + TRATTE PER AUTO + CARATTERISTICHE) ====================
 function renderPdfReport() {
   const now = new Date();
   const timeStr = getSystemTimeKey(now);
   const b = getReportPeriodBounds();
+
+  syncReportControlsUI(b);
 
   // Intestazioni dinamiche del PDF
   const genLabel = document.getElementById('pdfGeneratedDateLabel');
@@ -4980,100 +5263,215 @@ function renderPdfReport() {
   const litMonth = document.getElementById('pdfLitersMonthLabel');
   if (litMonth) litMonth.innerText = `${b.modeName} • ${b.label}`;
   const totalBoxTitle = document.getElementById('pdfTotalBoxTitle');
-  if (totalBoxTitle) totalBoxTitle.innerText = `Totale Spesa Rifornimenti (${b.modeName})`;
+  if (totalBoxTitle) totalBoxTitle.innerText = `Spesa Totale Rifornimenti (${b.modeName})`;
   const tblTitle = document.getElementById('pdfTableHeaderTitle');
-  if (tblTitle) tblTitle.innerText = `ELENCO RIFORNIMENTI — ${b.label.toUpperCase()} (SOMMA PIENI):`;
+  if (tblTitle) tblTitle.innerText = `⛽ SEZIONE 1 — SPESE RIFORNIMENTI PER AUTO`;
   const carsCnt = document.getElementById('pdfCarsCountBadge');
-  if (carsCnt) carsCnt.innerText = `${appCars.length} ${appCars.length === 1 ? 'Auto' : 'Auto'}`;
+  if (carsCnt) carsCnt.innerText = `${appCars.length} Auto • Solo Pieni`;
 
-  // 1. Spese per auto nella legenda del PDF (SOLO somma rifornimenti del periodo scelto)
-  const legendCont = document.getElementById('pdfLegendCarsContainer');
-  if (legendCont) {
-    let legHtml = '';
-    appCars.forEach((c, idx) => {
-      const color = CAR_PALETTE[idx % CAR_PALETTE.length];
-      const carPeriodRefuels = (c.refuels || []).filter(r => isTransactionInReportPeriod(r));
-      const fuelCost = carPeriodRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
-      legHtml += `
-        <div class="flex items-center gap-1">
-          <span class="w-2 h-2 rounded-sm ${color.bg} inline-block"></span>
-          <span>${c.name}:</span>
-          <span class="font-bold text-zinc-900">€ ${fuelCost.toFixed(2).replace('.', ',')}</span>
-          <span class="text-zinc-500">(${carPeriodRefuels.length})</span>
-        </div>
-      `;
-    });
-    legendCont.innerHTML = legHtml;
-  }
-
-  // 2. Raccolta di tutti i rifornimenti e tratte del periodo scelto
+  // 1. Raccolta dati per ogni auto (Rifornimenti + Tratte separati ma allineati allo stesso periodo)
   const allPeriodRefuels = [];
-  let totalPeriodKm = 0;
-  let totalPeriodMinutes = 0;
-
-  appCars.forEach(c => {
-    (c.refuels || [])
+  const allPeriodTrips = [];
+  const perCarData = appCars.map((c, idx) => {
+    const color = CAR_PALETTE[idx % CAR_PALETTE.length];
+    const refuels = (c.refuels || [])
       .filter(r => isTransactionInReportPeriod(r))
-      .forEach(r => allPeriodRefuels.push({ ...r, carName: c.name }));
-    (c.trips || [])
+      .map(r => ({ ...r, carName: c.name }))
+      .sort((a, bItem) => (bItem.timestamp || 0) - (a.timestamp || 0));
+    const trips = (c.trips || [])
       .filter(t => isTransactionInReportPeriod(t))
-      .forEach(t => {
-        totalPeriodKm += parseFloat(t.km) || 0;
-        totalPeriodMinutes += parseFloat(t.durationMinutes) || 0;
-      });
+      .map(t => ({ ...t, carName: c.name, carAvgConsumption: c.avgConsumption }))
+      .sort((a, bItem) => (bItem.timestamp || 0) - (a.timestamp || 0));
+
+    refuels.forEach(r => allPeriodRefuels.push(r));
+    trips.forEach(t => allPeriodTrips.push(t));
+
+    const refuelCost = refuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
+    const refuelLiters = refuels.reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
+    const tripKm = trips.reduce((acc, t) => acc + (parseFloat(t.km) || 0), 0);
+    const tripMinutes = trips.reduce((acc, t) => acc + (parseFloat(t.durationMinutes) || 0), 0);
+    const tripLiters = trips.reduce((acc, t) => acc + getTripEstimatedLiters(t, c.avgConsumption), 0);
+
+    return {
+      car: c,
+      color,
+      refuels,
+      trips,
+      refuelCost,
+      refuelLiters,
+      tripKm,
+      tripMinutes,
+      tripLiters
+    };
   });
-  allPeriodRefuels.sort((a, bItem) => (bItem.timestamp || 0) - (a.timestamp || 0));
 
   const totalPeriodRefuelsCost = allPeriodRefuels.reduce((acc, r) => acc + (parseFloat(r.totalCost) || 0), 0);
   const totalPeriodLiters = allPeriodRefuels.reduce((acc, r) => acc + (parseFloat(r.liters) || 0), 0);
-  const refuelsCount = allPeriodRefuels.length;
-  const refuelsWord = refuelsCount === 1 ? 'rifornimento' : 'rifornimenti';
+  const totalPeriodKm = allPeriodTrips.reduce((acc, t) => acc + (parseFloat(t.km) || 0), 0);
+  const totalPeriodMinutes = allPeriodTrips.reduce((acc, t) => acc + (parseFloat(t.durationMinutes) || 0), 0);
+  const totalPeriodTripLiters = allPeriodTrips.reduce((acc, t) => acc + getTripEstimatedLiters(t, t.carAvgConsumption), 0);
   const totalPeriodHours = totalPeriodMinutes / 60;
 
+  const refuelsCount = allPeriodRefuels.length;
+  const tripsCount = allPeriodTrips.length;
+  const refuelsWord = refuelsCount === 1 ? 'rifornimento' : 'rifornimenti';
+  const tripsWord = tripsCount === 1 ? 'tratta' : 'tratte';
+
+  // Riepilogo Spesa Totale + 4 KPI Generali
   const pdfTotalAmountEl = document.getElementById('pdfTotalRefuelsMonthAmount');
   if (pdfTotalAmountEl) pdfTotalAmountEl.innerText = '€ ' + totalPeriodRefuelsCost.toFixed(2).replace('.', ',');
   const pdfCountSummaryEl = document.getElementById('pdfRefuelsCountSummary');
-  if (pdfCountSummaryEl) pdfCountSummaryEl.innerText = `${refuelsCount} ${refuelsWord} • ${b.label}`;
+  if (pdfCountSummaryEl) pdfCountSummaryEl.innerText = `${refuelsCount} ${refuelsWord} • ${tripsCount} ${tripsWord} • ${b.label}`;
 
-  // 4 KPI Sintetici nel PDF
-  const pdfKpiCnt = document.getElementById('pdfKpiCount');
-  if (pdfKpiCnt) pdfKpiCnt.innerText = String(refuelsCount);
   const pdfKpiLit = document.getElementById('pdfKpiLiters');
   if (pdfKpiLit) pdfKpiLit.innerText = totalPeriodLiters.toFixed(1).replace('.', ',') + ' L';
+  const pdfKpiTripLit = document.getElementById('pdfKpiTripLiters');
+  if (pdfKpiTripLit) pdfKpiTripLit.innerText = totalPeriodTripLiters.toFixed(1).replace('.', ',') + ' L';
   const pdfKpiKm = document.getElementById('pdfKpiKm');
   if (pdfKpiKm) pdfKpiKm.innerText = Math.round(totalPeriodKm).toLocaleString('it-IT') + ' km';
   const pdfKpiHrs = document.getElementById('pdfKpiHours');
   if (pdfKpiHrs) pdfKpiHrs.innerText = totalPeriodHours.toFixed(1).replace('.', ',') + ' h';
 
-  // Tabella Rifornimenti del Periodo nel PDF
-  const tbody = document.getElementById('pdfTripsTableBody');
-  if (tbody) {
-    if (allPeriodRefuels.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-zinc-500 italic">Nessun rifornimento registrato in ${b.label}.</td></tr>`;
-    } else {
-      tbody.innerHTML = allPeriodRefuels.map(r => `
-        <tr>
-          <td class="p-1.5 font-medium">${formatTransactionDisplayDate(r)}</td>
-          <td class="p-1.5 font-bold">${r.carName}</td>
-          <td class="p-1.5 text-right font-mono">${(parseFloat(r.liters) || 0).toFixed(1)} L</td>
-          <td class="p-1.5 text-right font-mono">${(parseFloat(r.pricePerLiter) || 0).toFixed(3)} €</td>
-          <td class="p-1.5 text-right font-mono font-bold">€ ${(parseFloat(r.totalCost) || 0).toFixed(2).replace('.', ',')}</td>
-        </tr>
-      `).join('');
-    }
+  // 2. Caratteristiche & Analisi Intelligente del Periodo
+  const pdfKpiCnt = document.getElementById('pdfKpiCount');
+  if (pdfKpiCnt) pdfKpiCnt.innerText = `${refuelsCount} pieni • ${tripsCount} tratte`;
+
+  const pdfInsightsCont = document.getElementById('pdfInsightsContainer');
+  if (pdfInsightsCont) {
+    const insights = computePeriodInsights(allPeriodRefuels, allPeriodTrips);
+    pdfInsightsCont.innerHTML = insights.map(ins => `
+      <div class="flex items-start gap-1.5 bg-white/80 rounded-lg px-2 py-1 border border-purple-200/70">
+        <span class="shrink-0">${ins.icon}</span>
+        <div><span class="font-bold text-purple-950">${ins.title}:</span> ${ins.detail}</div>
+      </div>
+    `).join('');
   }
 
-  const tfoot = document.getElementById('pdfRefuelsTableFoot');
-  if (tfoot) {
-    tfoot.innerHTML = `
-      <tr>
-        <td colspan="4" class="p-1.5">TOTALE RIFORNIMENTI (${refuelsCount} ${refuelsWord})</td>
-        <td class="p-1.5 text-right font-mono">€ ${totalPeriodRefuelsCost.toFixed(2).replace('.', ',')}</td>
-      </tr>
+  // 3. SEZIONE 1 (STILE AMBRA / TABELLE CONTABILI): Spese Rifornimenti per ogni auto
+  const legendCont = document.getElementById('pdfLegendCarsContainer');
+  if (legendCont) {
+    legendCont.innerHTML = perCarData.map(item => `
+      <div class="flex items-center gap-1">
+        <span class="w-2 h-2 rounded-sm ${item.color.bg} inline-block"></span>
+        <span>${escapeReportHtml(item.car.name)}:</span>
+        <span class="font-bold text-zinc-900">€ ${item.refuelCost.toFixed(2).replace('.', ',')}</span>
+        <span class="text-zinc-500">(${item.refuels.length})</span>
+      </div>
+    `).join('');
+  }
+
+  const refuelsByCarCont = document.getElementById('pdfRefuelsByCarContainer');
+  if (refuelsByCarCont) {
+    let refHtml = perCarData.map(item => {
+      const rowsHtml = item.refuels.length === 0
+        ? `<tr><td colspan="4" class="p-2 text-center text-zinc-400 italic text-[8.5px]">Nessun rifornimento registrato per ${escapeReportHtml(item.car.name)} in questo periodo.</td></tr>`
+        : item.refuels.map(r => `
+            <tr class="border-t border-amber-100">
+              <td class="p-1.5 font-medium text-zinc-700">${formatTransactionDisplayDate(r)}</td>
+              <td class="p-1.5 text-right font-mono text-zinc-800">${(parseFloat(r.liters) || 0).toFixed(1).replace('.', ',')} L</td>
+              <td class="p-1.5 text-right font-mono text-zinc-500">${(parseFloat(r.pricePerLiter) || 0).toFixed(3).replace('.', ',')} €/L</td>
+              <td class="p-1.5 text-right font-mono font-bold text-amber-950">€ ${(parseFloat(r.totalCost) || 0).toFixed(2).replace('.', ',')}</td>
+            </tr>
+          `).join('');
+
+      return `
+        <div class="rounded-xl border border-amber-200 overflow-hidden bg-white">
+          <div class="bg-amber-50 px-2.5 py-1.5 border-b border-amber-200 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-sm ${item.color.bg} shrink-0"></span>
+              <span class="font-black text-[9.5px] text-amber-950 truncate">${escapeReportHtml(item.car.name)}</span>
+              <span class="text-[8px] font-mono text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">${item.refuels.length} ${item.refuels.length === 1 ? 'pieno' : 'pieni'}</span>
+            </div>
+            <div class="text-right shrink-0 font-mono text-[9px]">
+              <span class="text-zinc-600">${item.refuelLiters.toFixed(1).replace('.', ',')} L</span>
+              <span class="mx-1 text-amber-300">|</span>
+              <span class="font-black text-amber-950">€ ${item.refuelCost.toFixed(2).replace('.', ',')}</span>
+            </div>
+          </div>
+          <table class="w-full text-left border-collapse text-[8.5px]">
+            <thead class="bg-amber-50/40 text-amber-900/70 uppercase text-[7.5px]">
+              <tr>
+                <th class="p-1.5">Data</th>
+                <th class="p-1.5 text-right">Litri</th>
+                <th class="p-1.5 text-right">Prezzo</th>
+                <th class="p-1.5 text-right">Spesa</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+    }).join('');
+
+    refHtml += `
+      <div class="rounded-lg bg-amber-900 text-amber-50 px-2.5 py-1.5 flex items-center justify-between text-[9px] font-bold">
+        <span>TOTALE RIFORNIMENTI GARAGE (${refuelsCount} ${refuelsWord} • ${totalPeriodLiters.toFixed(1).replace('.', ',')} L)</span>
+        <span class="font-mono text-[10px]">€ ${totalPeriodRefuelsCost.toFixed(2).replace('.', ',')}</span>
+      </div>
     `;
+    refuelsByCarCont.innerHTML = refHtml;
   }
 
-  // 3. Statistiche Litri nel Periodo
+  // 4. SEZIONE 2 (STILE BLU / SCHEDE DIARIO): Tratte Percorse per ogni auto
+  const tripsBadge = document.getElementById('pdfTripsTotalCountBadge');
+  if (tripsBadge) {
+    tripsBadge.innerText = `${tripsCount} ${tripsWord} • ${Math.round(totalPeriodKm).toLocaleString('it-IT')} km`;
+  }
+
+  const tripsByCarCont = document.getElementById('pdfTripsByCarContainer');
+  if (tripsByCarCont) {
+    tripsByCarCont.innerHTML = perCarData.map(item => {
+      const carHours = item.tripMinutes / 60;
+      const carAvgCons = item.tripKm > 0 ? ((item.tripLiters / item.tripKm) * 100) : 0;
+
+      const cardsHtml = item.trips.length === 0
+        ? `<div class="text-center text-zinc-400 italic text-[8.5px] py-2">Nessuna tratta registrata per ${escapeReportHtml(item.car.name)} in questo periodo.</div>`
+        : item.trips.map(t => {
+            const tKm = parseFloat(t.km) || 0;
+            const tMin = parseFloat(t.durationMinutes) || 0;
+            const tCons = (parseFloat(t.lPer100km) > 0) ? parseFloat(t.lPer100km) : (parseFloat(item.car.avgConsumption) || 6.0);
+            const tLit = getTripEstimatedLiters(t, item.car.avgConsumption);
+            return `
+              <div class="bg-white rounded-lg border border-blue-100 border-l-4 border-l-blue-500 px-2 py-1.5 space-y-1 shadow-2xs">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-[9px] text-zinc-900 truncate">${escapeReportHtml(t.title || 'Tratta')}</span>
+                  <span class="text-[8px] font-mono text-zinc-500 shrink-0">${formatTransactionDisplayDate(t)}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[8px] font-mono">
+                  <span class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 font-bold">📍 ${tKm.toFixed(1).replace('.', ',')} km</span>
+                  <span class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 font-bold">⏱️ ${formatTripMinutesReadable(tMin)}</span>
+                  <span class="px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-800 font-bold">🔥 ${tCons.toFixed(1).replace('.', ',')} L/100km</span>
+                  <span class="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-bold">💧 ${tLit.toFixed(2).replace('.', ',')} L</span>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+      return `
+        <div class="rounded-xl border border-blue-200 bg-blue-50/40 overflow-hidden">
+          <div class="bg-blue-100/70 px-2.5 py-1.5 border-b border-blue-200 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full ${item.color.bg} shrink-0"></span>
+              <span class="font-black text-[9.5px] text-blue-950 truncate">${escapeReportHtml(item.car.name)}</span>
+              <span class="text-[8px] font-mono text-blue-800 bg-white/80 px-1.5 py-0.5 rounded-full border border-blue-200">${item.trips.length} ${item.trips.length === 1 ? 'tratta' : 'tratte'}</span>
+            </div>
+            <div class="text-right shrink-0 font-mono text-[8.5px] font-bold text-blue-950">
+              ${item.tripKm.toFixed(1).replace('.', ',')} km • ${carHours.toFixed(1).replace('.', ',')} h${carAvgCons > 0 ? ` • ${carAvgCons.toFixed(1).replace('.', ',')} L/100` : ''}
+            </div>
+          </div>
+          <div class="p-2 space-y-1.5">${cardsHtml}</div>
+          ${item.trips.length > 0 ? `
+            <div class="bg-blue-900 text-blue-50 px-2.5 py-1 flex items-center justify-between text-[8px] font-mono">
+              <span>Riepilogo ${escapeReportHtml(item.car.name)}</span>
+              <span>${item.tripKm.toFixed(1).replace('.', ',')} km • ${formatTripMinutesReadable(item.tripMinutes)} • ${item.tripLiters.toFixed(1).replace('.', ',')} L stimati</span>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  // 5. Statistiche Litri nel Periodo
   const avgPerRefuel = refuelsCount > 0 ? (totalPeriodLiters / refuelsCount) : 0;
   const avgPerDay = totalPeriodLiters / Math.max(1, b.daysSpan);
   const pdf24h = document.getElementById('pdfLiters24h');
@@ -5084,15 +5482,15 @@ function renderPdfReport() {
   if (pdfDaily) pdfDaily.innerText = avgPerDay.toFixed(1).replace('.', ',') + ' L / gg';
   if (pdfMonthly) pdfMonthly.innerText = totalPeriodLiters.toFixed(1).replace('.', ',') + ' L';
 
-  // 4. Stato Polizze
+  // 6. Stato Polizze
   const pdfIns = document.getElementById('pdfInsuranceStatusText');
   if (pdfIns) {
     const urgentCar = appCars.find(c => c.insurance && c.insurance.expiry && c.insurance.daysLeft <= 14 && c.insurance.daysLeft >= 0);
     const expiredCar = appCars.find(c => c.insurance && c.insurance.expiry && c.insurance.daysLeft < 0);
     if (urgentCar) {
-      pdfIns.innerHTML = `<b>Stato Polizze:</b> ${urgentCar.name} scade tra <b>${urgentCar.insurance.daysLeft} giorni</b> (${urgentCar.insurance.expiry}).`;
+      pdfIns.innerHTML = `<b>Stato Polizze:</b> ${escapeReportHtml(urgentCar.name)} scade tra <b>${urgentCar.insurance.daysLeft} giorni</b> (${urgentCar.insurance.expiry}).`;
     } else if (expiredCar) {
-      pdfIns.innerHTML = `<b>Stato Polizze:</b> ⚠️ ${expiredCar.name} è scaduta il ${expiredCar.insurance.expiry}.`;
+      pdfIns.innerHTML = `<b>Stato Polizze:</b> ⚠️ ${escapeReportHtml(expiredCar.name)} è scaduta il ${expiredCar.insurance.expiry}.`;
     } else {
       pdfIns.innerHTML = `<b>Stato Polizze:</b> Tutte le coperture del garage sono regolari o da impostare.`;
     }

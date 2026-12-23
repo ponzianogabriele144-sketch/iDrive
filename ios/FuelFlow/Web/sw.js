@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fuelflow-cache-v12';
+const CACHE_NAME = 'fuelflow-cache-v13';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
