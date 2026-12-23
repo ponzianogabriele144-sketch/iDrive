@@ -6544,8 +6544,72 @@ function confirmImportTrips() {
   }
 }
 
+// ==================== MIGRAZIONE AUTOMATICA VECCHIE TRATTE AL CALCOLATORE PRECISO ====================
+const TRIP_CALC_MIGRATION_KEY = 'idrive_trip_calc_v2_migrated';
+
+function migrateExistingTripsToPreciseCalculator(forceRun = false) {
+  try {
+    if (!forceRun && localStorage.getItem(TRIP_CALC_MIGRATION_KEY) === 'done') {
+      return 0;
+    }
+
+    let updatedCount = 0;
+    appCars.forEach(car => {
+      if (!car || !Array.isArray(car.trips) || car.trips.length === 0) return;
+
+      let totalLitersDelta = 0;
+      const defaultCons = car.fuelType === 'Ibrida' ? 4.46 : (car.fuelType === 'Benzina' ? 6.58 : 5.62);
+      const baseCons = parseFloat(car.consumption) || defaultCons;
+
+      car.trips.forEach(t => {
+        if (!t) return;
+        // Preserva intatte le tratte fisse salvate o con consumo manuale esplicito
+        if (t.driveProfile === 'Salvata ⭐' || t.driveProfile === 'Manuale Esatto' || t.driveProfile === 'Personalizzato') {
+          return;
+        }
+        const km = parseFloat(t.km) || 0;
+        const dur = parseFloat(t.durationMinutes) || 30;
+        if (km <= 0) return;
+
+        const oldLiters = (t.liters !== undefined && parseFloat(t.liters) > 0)
+          ? parseFloat(t.liters)
+          : parseFloat((km * ((parseFloat(t.consumption) || baseCons) / 100)).toFixed(2));
+
+        const dyn = calculateDynamicTripConsumption(car, km, dur, null, false);
+        t.consumption = dyn.consumptionL100;
+        t.liters = dyn.litersUsed;
+        t.avgSpeed = dyn.avgSpeed;
+        t.driveProfile = dyn.profileLabel;
+        t.cost = dyn.cost;
+
+        totalLitersDelta += (oldLiters - dyn.litersUsed);
+        updatedCount++;
+      });
+
+      // Riallinea con precisione i litri rimasti nel serbatoio se già configurato
+      if (car.tankConfigured && parseFloat(car.tankCapacity) > 0 && Math.abs(totalLitersDelta) > 0.005) {
+        const cap = parseFloat(car.tankCapacity);
+        const curr = (car.tankCurrentLiters !== undefined && !isNaN(parseFloat(car.tankCurrentLiters)))
+          ? parseFloat(car.tankCurrentLiters)
+          : cap;
+        car.tankCurrentLiters = parseFloat(Math.max(0, Math.min(cap, curr + totalLitersDelta)).toFixed(2));
+      }
+    });
+
+    if (updatedCount > 0) {
+      saveCars();
+    }
+    localStorage.setItem(TRIP_CALC_MIGRATION_KEY, 'done');
+    return updatedCount;
+  } catch (e) {
+    console.warn("Migrazione vecchie tratte:", e);
+    return 0;
+  }
+}
+
 // Inizializzazione al caricamento
 document.addEventListener('DOMContentLoaded', () => {
+  migrateExistingTripsToPreciseCalculator(false);
   applyAppTheme(isDarkMode);
   initChartInteractions();
   initDriveHoursChartInteractions();
